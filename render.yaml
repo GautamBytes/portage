@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: portage-workbench
+    runtime: node
+    plan: free
+    buildCommand: "node --version"
+    startCommand: "node apps/workbench/server.mjs"
+    healthCheckPath: /health
+    envVars:
+      - key: FLATBOARD_ORIGIN
+        value: https://portage-flatboard-rejector.onrender.com
+
+  - type: web
+    name: portage-flatboard-rejector
+    runtime: node
+    plan: free
+    buildCommand: "node --version"
+    startCommand: "node peers/flatboard-rejector/server.mjs"
+    healthCheckPath: /health
+
+  - type: web
+    name: portage-youtrack-peer
+    runtime: node
+    plan: free
+    buildCommand: "npm install @jetbrains/youtrack-apps-tools --no-save --no-audit --no-fund"
+    startCommand: "node peers/youtrack-peer/server.mjs"
+    healthCheckPath: /health
+    envVars:
+      - key: YOUTRACK_URL
+        sync: false
+      - key: YOUTRACK_TOKEN
+        sync: false

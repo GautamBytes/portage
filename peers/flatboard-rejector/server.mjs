@@ -62,8 +62,9 @@ export function createFlatBoardServer({ port = Number(process.env.FLATBOARD_PORT
       return;
     }
 
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
     const host = req.headers.host || `127.0.0.1:${port}`;
-    const origin = `http://${host}`;
+    const origin = `${proto}://${host}`;
     const url = new URL(req.url || '/', origin);
 
     if (req.method === 'GET' && url.pathname === '/agent-manifest.json') {
@@ -146,9 +147,10 @@ export function createFlatBoardServer({ port = Number(process.env.FLATBOARD_PORT
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const port = Number(process.env.FLATBOARD_PORT || 4101);
+  const port = Number(process.env.PORT || process.env.FLATBOARD_PORT || 4101);
+  const host = process.env.HOST || '0.0.0.0';
   const server = createFlatBoardServer({ port });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`FlatBoard Rejector Peer listening at http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`FlatBoard Rejector Peer listening at http://${host}:${port}`);
   });
 }

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Portage — Move Boards and Rules Across Open Agentic Web Peers</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -18,8 +18,8 @@
         <button type="button" class="tab" id="tab-screen-2" aria-pressed="false">2. Compare &amp; approve</button>
       </nav>
       <div class="meta-links">
-        <a href="/agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
-        <a href="/contracts/portage-contract.v1.json" target="_blank" rel="noopener">Contract</a>
+        <a href="./agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
+        <a href="./contracts/portage-contract.v1.json" target="_blank" rel="noopener">Contract</a>
       </div>
     </div>
   </header>
@@ -132,7 +132,7 @@
             <input
               id="peer-url-input"
               type="url"
-              placeholder="http://127.0.0.1:4102/agent-manifest.json"
+              placeholder="https://peer.example/agent-manifest.json"
               autocomplete="off"
               required
             />
@@ -193,6 +193,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

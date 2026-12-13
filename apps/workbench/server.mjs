@@ -40,9 +40,17 @@ export function createWorkbenchServer({
       return;
     }
 
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
     const host = req.headers.host || `127.0.0.1:${port}`;
-    const origin = `http://${host}`;
+    const origin = `${proto}://${host}`;
     const url = new URL(req.url || '/', origin);
+
+    if (req.method === 'GET' && url.pathname === '/agent-manifest.json') {
+      const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'agent-manifest.json'), 'utf8'));
+      manifest.brand = { ...manifest.brand, origin };
+      sendJson(res, 200, manifest);
+      return;
+    }
 
     if (req.method === 'GET' && url.pathname === '/health') {
       sendJson(res, 200, { ok: true, service: 'portage-workbench' });
@@ -136,9 +144,10 @@ export function createWorkbenchServer({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const port = Number(process.env.PORTAGE_PORT || 4100);
+  const port = Number(process.env.PORT || process.env.PORTAGE_PORT || 4100);
+  const host = process.env.HOST || '0.0.0.0';
   const server = createWorkbenchServer({ port });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`Portage Workbench listening at http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`Portage Workbench listening at http://${host}:${port}`);
   });
 }

@@ -32,9 +32,10 @@ test('Workbench HTML references only existing public assets and contains no hard
   );
 
   assert.ok(fs.existsSync(path.join(rootDir, 'apps/workbench/public/styles.css')));
-  assert.equal(html.includes('/styles.css'), true);
-  assert.equal(html.includes('/app.js'), true);
+  assert.equal(html.includes('./styles.css'), true);
+  assert.equal(html.includes('./app.js'), true);
   assert.equal(appJs.includes('YOUTRACK_TOKEN'), false);
   assert.equal(runtimeJs.includes('YOUTRACK_TOKEN'), false);
   assert.equal(appJs.includes('127.0.0.1:4102'), false);
+  assert.equal(html.includes('127.0.0.1:4102'), false);
 });

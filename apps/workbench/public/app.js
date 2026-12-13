@@ -2,11 +2,14 @@ import {
   parseTrelloExport,
   buildUserRuleSpec,
   toSchemaMetadata
-} from '/packages/contract/domain.mjs';
+} from './packages/contract/domain.mjs';
 import {
   BrowserAgenticRuntime,
   ConsentRequiredError
-} from '/runtime/agentic-runtime.js';
+} from './runtime/agentic-runtime.js';
+
+const STATIC_PUBLIC_REJECTOR_URL =
+  'https://raw.githubusercontent.com/GautamBytes/portage/main/peers/flatboard-rejector/public/agent-manifest.json';
 
 const runtime = new BrowserAgenticRuntime();
 
@@ -201,7 +204,8 @@ async function refreshScreen2() {
 
   try {
     if (!state.rejectorPeer) {
-      runtime.grantOriginConsent(state.config.rejectorOrigin);
+      const rejOrigin = new URL(state.config.rejectorOrigin).origin;
+      runtime.grantOriginConsent(rejOrigin);
       state.rejectorPeer = await runtime.loadPeer(state.config.rejectorOrigin);
     }
     const { proposal } = await runtime.negotiateWithPeer(state.rejectorPeer, state.board, state.ruleSpec);
@@ -228,13 +232,23 @@ async function negotiateConnectedPeer(peer) {
 
   el.connectedName.textContent = proposal.destinationName;
   el.connectedOrigin.textContent = `${peer.origin} · Profile 0.2 · Added by URL at runtime`;
-  el.connectedStatusBadge.className = proposal.canApproveCommit ? 'badge preserved' : 'badge blocked';
-  el.connectedStatusBadge.textContent = proposal.canApproveCommit ? 'Rule Supported' : 'Blocked';
+  el.connectedStatusBadge.className = proposal.canApproveCommit
+    ? 'badge preserved'
+    : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
+      ? 'badge translated'
+      : 'badge blocked';
+  el.connectedStatusBadge.textContent = proposal.canApproveCommit
+    ? 'Rule Supported'
+    : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
+      ? 'Proposal Verified (No Live Server)'
+      : 'Blocked';
 
   el.backendModeNote.textContent =
     proposal.backendMode === 'LOCAL_SANDBOX_FIXTURE'
       ? 'Backend mode: LOCAL_SANDBOX_FIXTURE (separate destination server running the compiled YouTrack Issue.onChange JS rule via VM; live JetBrains YouTrack credentials pending).'
-      : 'Backend mode: YOUTRACK_LIVE (real isolated JetBrains YouTrack project provisioned via scoped server token; native workflow uploaded and attached via official youtrack-app CLI).';
+      : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
+        ? 'Backend mode: STATIC_MANIFEST_ONLY (cross-origin Profile 0.2 negotiation and native rule preview ran live in-browser; attach a deployed peers/youtrack-peer HTTPS URL backed by YouTrack Cloud for live isolated writes).'
+        : 'Backend mode: YOUTRACK_LIVE (real isolated JetBrains YouTrack project provisioned via scoped server token; native workflow uploaded and attached via official youtrack-app CLI).';
 
   el.connectedConsequence.textContent = proposal.consequence;
   renderDispositionList(el.connectedItems, proposal.items);
@@ -345,10 +359,24 @@ el.trelloUpload.addEventListener('change', async (evt) => {
 async function boot() {
   try {
     await runtime.bootLocalNetwork();
-    const cfgRes = await fetch('/api/config');
-    state.config = await cfgRes.json();
+    try {
+      const cfgRes = await fetch('./api/config');
+      if (cfgRes.ok) {
+        state.config = await cfgRes.json();
+      }
+    } catch {
+      // Static HTTPS deployment has no Node /api/config endpoint.
+    }
+    if (!state.config) {
+      state.config = {
+        origin: window.location.origin,
+        rejectorOrigin: STATIC_PUBLIC_REJECTOR_URL,
+        routerMode: 'deterministic_in_browser_no_key',
+        privacyDefault: 'schema_only_no_board_text'
+      };
+    }
 
-    const fixtureRes = await fetch('/fixtures/trello-release-board.json');
+    const fixtureRes = await fetch('./fixtures/trello-release-board.json');
     const rawTrello = await fixtureRes.json();
     state.board = parseTrelloExport(rawTrello);
     recomputeRule();

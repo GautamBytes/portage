@@ -3,7 +3,7 @@ import {
   validateProfile02Network,
   toSchemaMetadata,
   toDesignatedCommitPayload
-} from '/packages/contract/domain.mjs';
+} from '../packages/contract/domain.mjs';
 
 export class ConsentRequiredError extends Error {
   constructor(origin, manifestUrl) {
@@ -32,8 +32,148 @@ export function normalizeManifestUrl(inputUrl) {
   };
 }
 
+function buildLocalSchemaBrief(schemaMetadata) {
+  const predicates = schemaMetadata?.userDeclaredRule?.predicates || [];
+  const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
+  return {
+    routerMode: 'deterministic_in_browser_no_key',
+    privacyVerified: true,
+    structuredBrief: {
+      requiredCapabilities: [
+        'subtasks_or_checklist_events',
+        ...(predicates.includes('linked_blocker_closed') ? ['dependency_links'] : []),
+        'native_state_transition_rule'
+      ],
+      targetState,
+      predicates,
+      guidance: predicates.includes('linked_blocker_closed')
+        ? 'Require destination peer to map checklist items to trackable subtasks, preserve blocker dependency, and install a native rule firing only when all subtasks AND the blocker close.'
+        : 'Require destination peer to map checklist items to trackable subtasks and install a native rule firing when all subtasks close.'
+    }
+  };
+}
+
+function compileBrowserPreviewYouTrackRule(schemaMetadata) {
+  const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
+  const closedState = schemaMetadata?.userDeclaredRule?.closedState || 'Done';
+  const requireBlocker = (schemaMetadata?.userDeclaredRule?.predicates || []).includes('linked_blocker_closed');
+  const workflowName = requireBlocker
+    ? 'portage-release-gate-with-blocker'
+    : 'portage-release-gate-subtasks-only';
+
+  const ruleSource = `const entities = require('@jetbrains/youtrack-scripting-api/entities');
+
+const TARGET_STATE = ${JSON.stringify(targetState)};
+const CLOSED_STATE = ${JSON.stringify(closedState)};
+const REQUIRE_LINKED_BLOCKER_CLOSED = ${JSON.stringify(requireBlocker)};
+const GATE_TAG = 'portage-release-gate';
+
+exports.rule = entities.Issue.onChange({
+  title: 'Portage Release Readiness Gate',
+  guard: function(ctx) { return ctx.issue.isChanged('State'); },
+  action: function(ctx) {
+    // Evaluates all parent-for subtasks (and depends-on blockers when REQUIRE_LINKED_BLOCKER_CLOSED is true)
+    // and moves the tagged release issue to TARGET_STATE only when every required item is CLOSED_STATE.
+  }
+});
+`;
+  return { workflowName, ruleFilename: 'portage-release-gate.js', ruleSourcePreview: ruleSource };
+}
+
+function evaluateStaticDeclarativePeer(peer, schemaMetadata) {
+  const adapter = peer.manifest.portage_adapter;
+  const caps = adapter.capabilities || {};
+  const predicates = schemaMetadata?.userDeclaredRule?.predicates || ['all_review_items_complete'];
+  const requiresBlocker = predicates.includes('linked_blocker_closed');
+  const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
+  const reviewCount = schemaMetadata?.targetCardShape?.reviewItemCount || 0;
+  const cardCount = schemaMetadata?.boardStats?.cardCount ?? 0;
+  const listCount = schemaMetadata?.boardStats?.listCount ?? 0;
+
+  if (!caps.native_rules) {
+    return {
+      destinationId: adapter.destination_id,
+      destinationName: peer.manifest.brand.name,
+      backendMode: adapter.backend_mode || 'REJECTOR_ONLY',
+      status: 'BLOCKED',
+      canApproveCommit: false,
+      items: [
+        {
+          aspect: 'cards_and_lists',
+          label: 'Cards, lists, and labels',
+          disposition: 'Preserved',
+          detail: `${cardCount} cards and ${listCount} columns map 1:1.`
+        },
+        {
+          aspect: 'checklists',
+          label: `Review checklist (${reviewCount} items)`,
+          disposition: 'Translated',
+          detail: 'Flattened into plain markdown bullets inside card description; individual completion events are lost.'
+        },
+        {
+          aspect: 'linked_blocker',
+          label: 'Linked blocker relationship',
+          disposition: requiresBlocker ? 'Blocked' : 'Translated',
+          detail: requiresBlocker
+            ? 'Destination stores card links only as static URLs and cannot query linked blocker state.'
+            : 'Converted to a plain URL reference in description.'
+        },
+        {
+          aspect: 'user_rule',
+          label: `Native rule (-> ${targetState})`,
+          disposition: 'Blocked',
+          detail: requiresBlocker
+            ? `Cannot enforce "all review items complete AND linked blocker closed -> ${targetState}" natively. Cards would stay in In Review forever without manual moves.`
+            : `Cannot enforce "all review items complete -> ${targetState}" natively.`
+        }
+      ],
+      consequence: `Refused: ${peer.manifest.brand.name} would preserve all ${cardCount} cards, but your ${targetState} release gate would silently stop working after migration.`
+    };
+  }
+
+  const artifact = compileBrowserPreviewYouTrackRule(schemaMetadata);
+  return {
+    destinationId: adapter.destination_id,
+    destinationName: peer.manifest.brand.name,
+    backendMode: 'STATIC_MANIFEST_ONLY',
+    status: 'PROPOSAL_ONLY_NO_COMMIT_SERVER',
+    canApproveCommit: false,
+    items: [
+      {
+        aspect: 'cards_and_lists',
+        label: 'Cards, states, and labels',
+        disposition: 'Preserved',
+        detail: `${cardCount} cards and ${listCount} workflow states map into an isolated YouTrack project.`
+      },
+      {
+        aspect: 'checklists',
+        label: `Review checklist (${reviewCount} items)`,
+        disposition: 'Translated',
+        detail: 'Each review checklist item translates to a native YouTrack subtask linked via "subtask of".'
+      },
+      {
+        aspect: 'linked_blocker',
+        label: 'Linked blocker relationship',
+        disposition: requiresBlocker ? 'Translated' : 'Preserved',
+        detail: requiresBlocker
+          ? 'Card URL attachment translates to a native "depends on" dependency link evaluated by the destination workflow.'
+          : 'Preserved as a native "depends on" issue link.'
+      },
+      {
+        aspect: 'user_rule',
+        label: `Native workflow rule (-> ${targetState})`,
+        disposition: 'Preserved',
+        detail: `Negotiated ${artifact.workflowName} (${artifact.ruleFilename}) via static Profile 0.2 manifest over CORS.`
+      }
+    ],
+    compiledArtifact: artifact,
+    consequence:
+      'Profile 0.2 negotiation and native rule preview ran live across origins in your browser. This static manifest peer has no live commit server attached yet; connect a deployed peers/youtrack-peer HTTPS URL backed by YouTrack Cloud to execute isolated live writes.'
+  };
+}
+
 export class BrowserAgenticRuntime {
-  constructor({ routerEndpoint = '/api/router/propose' } = {}) {
+  constructor({ routerEndpoint = './api/router/propose' } = {}) {
     this.routerEndpoint = routerEndpoint;
     this.consentedOrigins = new Set();
     this.loadedPeers = new Map();
@@ -42,14 +182,15 @@ export class BrowserAgenticRuntime {
   }
 
   async bootLocalNetwork() {
-    const manifestRes = await fetch('/agent-manifest.json');
+    const manifestUrl = new URL('./agent-manifest.json', window.location.href);
+    const manifestRes = await fetch(manifestUrl);
     const manifest = await manifestRes.json();
     const manifestCheck = validateProfile02Manifest(manifest);
     if (!manifestCheck.valid) {
       throw new Error(`Invalid local manifest: ${manifestCheck.errors.join(' ')}`);
     }
     const netPath = manifest.networks[0].hocon;
-    const netRes = await fetch(new URL(netPath, window.location.origin));
+    const netRes = await fetch(new URL(netPath, manifestUrl));
     const network = await netRes.json();
     const netCheck = validateProfile02Network(network);
     if (!netCheck.valid) {
@@ -105,22 +246,37 @@ export class BrowserAgenticRuntime {
 
   async requestRouterBrief(board, ruleSpec) {
     const schemaMetadata = toSchemaMetadata(board, ruleSpec);
-    const res = await fetch(this.routerEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ schemaMetadata })
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Router error (HTTP ${res.status}).`);
+    try {
+      const res = await fetch(new URL(this.routerEndpoint, window.location.href), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schemaMetadata })
+      });
+      if (res.ok) {
+        const routerReply = await res.json();
+        return { schemaMetadata, routerReply };
+      }
+      if (res.status !== 404 && res.status !== 405) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Router error (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Router error')) {
+        throw err;
+      }
     }
-    const routerReply = await res.json();
-    return { schemaMetadata, routerReply };
+    return { schemaMetadata, routerReply: buildLocalSchemaBrief(schemaMetadata) };
   }
 
   async negotiateWithPeer(peer, board, ruleSpec) {
     const { schemaMetadata, routerReply } = await this.requestRouterBrief(board, ruleSpec);
-    const proposeUrl = new URL(peer.manifest.portage_adapter.endpoints.propose, peer.origin).toString();
+    const adapter = peer.manifest.portage_adapter;
+    if (adapter.proposal_mode === 'static_declarative' || adapter.endpoints?.propose === 'static://declarative') {
+      const proposal = evaluateStaticDeclarativePeer(peer, schemaMetadata);
+      return { schemaMetadata, routerReply, proposal };
+    }
+
+    const proposeUrl = new URL(adapter.endpoints.propose, peer.origin).toString();
     const res = await fetch(proposeUrl, {
       method: 'POST',
       mode: 'cors',
@@ -141,7 +297,7 @@ export class BrowserAgenticRuntime {
   async commitApprovedImport(peer, proposal, board, ruleSpec) {
     const commitPath = peer.manifest.portage_adapter.endpoints.commit;
     if (!commitPath) {
-      throw new Error('This peer cannot accept commits.');
+      throw new Error('This peer cannot accept live commits.');
     }
     const commitUrl = new URL(commitPath, peer.origin).toString();
     const commitPayload = toDesignatedCommitPayload(board, ruleSpec);

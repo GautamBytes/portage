@@ -98,8 +98,9 @@ export function createYouTrackPeerServer({
       return;
     }
 
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
     const host = req.headers.host || `127.0.0.1:${port}`;
-    const origin = `http://${host}`;
+    const origin = `${proto}://${host}`;
     const url = new URL(req.url || '/', origin);
 
     if (req.method === 'GET' && url.pathname === '/health') {
@@ -327,9 +328,10 @@ export function createYouTrackPeerServer({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const port = Number(process.env.YOUTRACK_PEER_PORT || 4102);
+  const port = Number(process.env.PORT || process.env.YOUTRACK_PEER_PORT || 4102);
+  const host = process.env.HOST || '0.0.0.0';
   const server = createYouTrackPeerServer({ port });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`YouTrack Profile 0.2 Peer listening at http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`YouTrack Profile 0.2 Peer listening at http://${host}:${port}`);
   });
 }

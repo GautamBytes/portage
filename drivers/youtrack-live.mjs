@@ -43,11 +43,20 @@ export function compileOnChangeRuleInVm(ruleSource) {
   return rule;
 }
 
+function resolveDefaultYouTrackAppBin() {
+  if (process.env.YOUTRACK_APP_BIN) return process.env.YOUTRACK_APP_BIN;
+  const localBin = path.resolve(process.cwd(), 'node_modules/.bin/youtrack-app');
+  if (fs.existsSync(localBin)) return localBin;
+  const tmpBin = '/tmp/portage-yt-cli/node_modules/.bin/youtrack-app';
+  if (fs.existsSync(tmpBin)) return tmpBin;
+  return 'youtrack-app';
+}
+
 export class YouTrackLiveDriver {
   constructor({
     baseUrl,
     token,
-    youtrackAppBin = process.env.YOUTRACK_APP_BIN || '/tmp/portage-yt-cli/node_modules/.bin/youtrack-app'
+    youtrackAppBin = resolveDefaultYouTrackAppBin()
   }) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.token = String(token || '');

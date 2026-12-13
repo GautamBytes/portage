@@ -1,0 +1,15 @@
+{
+  "profile": "worldwide-agentic-web-mvp/0.2",
+  "network_name": "flatboard_importer",
+  "tools": [
+    {
+      "name": "flatboard_schema_negotiator",
+      "instructions": "Receive schema-only Portage metadata. Preserve cards and labels, flatten checklists to markdown bullets, and block any user-declared native workflow rule with explicit consequence text.",
+      "tools": ["flatboard_evaluate_schema"]
+    },
+    {
+      "name": "flatboard_evaluate_schema",
+      "instructions": "Deterministic compatibility check against FlatBoard Lite capabilities."
+    }
+  ]
+}

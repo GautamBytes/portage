@@ -3,7 +3,7 @@
   "brand": {
     "name": "Portage",
     "tagline": "Move project boards and user-declared workflow rules across Profile 0.2 open-web peers",
-    "origin": "http://127.0.0.1:4100",
+    "origin": "https://gautambytes.github.io/portage",
     "role": "orchestrator-workbench"
   },
   "networks": [

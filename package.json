@@ -1,12 +1,12 @@
 {
   "name": "portage",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Portage: move project boards and user-declared workflow rules across Profile 0.2 Open Agentic Web peers.",
+  "description": "Portage moves project boards and user-declared workflow rules across Profile 0.2 Open Agentic Web peers.",
   "scripts": {
     "dev": "node scripts/dev-stack.mjs",
+    "build:pages": "node scripts/build-pages.mjs",
     "test": "node --test tests/*.test.mjs",
     "conformance": "node conformance/run-conformance.mjs",
     "test:peer": "node conformance/test-external-peer.mjs",

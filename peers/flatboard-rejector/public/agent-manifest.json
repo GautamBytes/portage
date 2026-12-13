@@ -1,0 +1,34 @@
+{
+  "profile": "worldwide-agentic-web-mvp/0.2",
+  "brand": {
+    "name": "FlatBoard Lite",
+    "tagline": "Minimal Kanban board peer (no native workflow automation)",
+    "origin": "https://raw.githubusercontent.com",
+    "role": "destination-peer"
+  },
+  "networks": [
+    {
+      "name": "flatboard_importer",
+      "front_man": "flatboard_schema_negotiator",
+      "hocon": "./flatboard.network.json",
+      "description": "Evaluates board schema compatibility and blocks unsupported workflow rules."
+    }
+  ],
+  "peer_policy": "open",
+  "portage_adapter": {
+    "contract_version": "1.0.0",
+    "destination_id": "flatboard-lite",
+    "backend_mode": "REJECTOR_ONLY",
+    "proposal_mode": "static_declarative",
+    "capabilities": {
+      "subtasks": false,
+      "dependency_links": false,
+      "native_rules": false
+    },
+    "endpoints": {
+      "propose": "static://declarative",
+      "commit": null,
+      "readback": null
+    }
+  }
+}
