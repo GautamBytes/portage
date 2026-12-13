@@ -143,6 +143,17 @@ export function createYouTrackPeerServer({
     const subtaskIssues = triggerIssues.slice(0, subCount);
     const blockerIssues = triggerIssues.slice(subCount);
 
+    const verifiedLinks = (releaseIssue.links || [])
+      .filter((l) => Array.isArray(l.issues) && l.issues.length > 0)
+      .map((l) => ({
+        linkType: l.linkType?.name || 'Link',
+        direction: l.direction,
+        issues: l.issues.map((i) => ({
+          id: i.idReadable,
+          summary: i.summary
+        }))
+      }));
+
     return {
       backendMode: 'YOUTRACK_LIVE',
       proofMode: 'bounded_high_entropy_trigger_proxy',
@@ -164,6 +175,7 @@ export function createYouTrackPeerServer({
         summary: releaseIssue.summary,
         state: releaseIssue.stateName,
         tags: (releaseIssue.tags || []).map((t) => t.name),
+        verifiedLinks,
         subtaskStates: subtaskIssues.map((s) => ({
           id: s.idReadable,
           summary: s.summary,
@@ -197,6 +209,8 @@ export function createYouTrackPeerServer({
         ok: true,
         service: 'youtrack-peer',
         backendMode,
+        proofRouteEnabled: true,
+        globalGuestRequired: false,
         youtrackConfigured: Boolean(liveDriver && liveDriver.configured),
         youtrackHost: liveDriver ? liveDriver.baseUrl : null,
         youtrackAppBinAvailable: liveDriver ? liveDriver.appBinAvailable : null
@@ -321,6 +335,10 @@ export function createYouTrackPeerServer({
 
           const proofToken = crypto.randomBytes(24).toString('base64url');
           const allowedTriggerIds = new Set([...live.subtaskIds, ...live.blockerIds]);
+          if (proofSessions.size >= 200) {
+            const oldestKey = proofSessions.keys().next().value;
+            if (oldestKey) proofSessions.delete(oldestKey);
+          }
           proofSessions.set(proofToken, {
             proofToken,
             projectId: live.workspaceId,

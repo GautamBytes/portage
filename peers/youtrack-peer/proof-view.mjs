@@ -153,6 +153,20 @@ export function renderBoundedYouTrackProofPage({
       font-weight: 600;
       color: var(--blocked-ink);
     }
+    .history-list {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .history-list li {
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--bg);
+      margin-top: 5px;
+    }
   </style>
 </head>
 <body>
@@ -180,6 +194,7 @@ export function renderBoundedYouTrackProofPage({
         <h2>Real hosted YouTrack issues</h2>
         <div id="release-box" class="status-box"></div>
         <div id="trigger-list"></div>
+        <ul id="history-list" class="history-list" aria-label="Observed YouTrack transitions"></ul>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
           <button type="button" class="secondary" id="test-release-block">Verify Release-Card Mutation Blocked (403)</button>
           <div id="guard-result" class="guard-result"></div>
@@ -259,6 +274,16 @@ export function renderBoundedYouTrackProofPage({
           }
           await refresh();
         });
+      }
+
+      const historyEl = document.getElementById('history-list');
+      historyEl.innerHTML = '';
+      for (const entry of data.triggerHistory || []) {
+        const li = document.createElement('li');
+        li.textContent =
+          entry.issueId + ' -> ' + entry.setState + ' · YouTrack readback: ' +
+          entry.observedReleaseState + ' (' + entry.roundTripMs + ' ms)';
+        historyEl.appendChild(li);
       }
 
       document.getElementById('readback-pre').textContent = JSON.stringify(data, null, 2);
