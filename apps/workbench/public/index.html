@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Portage — Move Boards and Rules Across Open Agentic Web Peers</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-name">Portage</span>
+        <span class="brand-tag">Profile 0.2 · Browser-executed · No key required</span>
+      </div>
+      <nav class="screen-tabs" aria-label="Portage views">
+        <button type="button" class="tab active" id="tab-screen-1" aria-pressed="true">1. Source board &amp; rule</button>
+        <button type="button" class="tab" id="tab-screen-2" aria-pressed="false">2. Compare &amp; approve</button>
+      </nav>
+      <div class="meta-links">
+        <a href="/agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
+        <a href="/contracts/portage-contract.v1.json" target="_blank" rel="noopener">Contract</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="global-error" class="alert error hidden" role="alert"></div>
+
+    <!-- SCREEN 1: Source Board + User-Declared Rule -->
+    <section id="screen-1" class="screen" aria-labelledby="s1-heading">
+      <div class="screen-header">
+        <div>
+          <h1 id="s1-heading">Choose what must survive migration</h1>
+          <p class="subtitle">
+            Source data stays local in your browser. Model and peer proposals receive schema metadata only, never private card text.
+          </p>
+        </div>
+        <div class="header-actions">
+          <label class="file-btn" for="trello-upload">Load Trello JSON</label>
+          <input id="trello-upload" type="file" accept=".json,application/json" class="sr-only" />
+          <button type="button" class="btn primary" id="to-screen-2">Compare destinations</button>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 id="board-title">Source board</h2>
+            <span class="pill neutral" id="board-stats"></span>
+          </div>
+          <div id="source-cards" class="card-stack"></div>
+        </div>
+
+        <div class="panel rule-panel">
+          <div class="panel-head">
+            <h2>User-declared rule</h2>
+            <span class="pill neutral">Explicit user choice</span>
+          </div>
+          <p class="hint">
+            Trello JSON exports do not contain board automations. Declare the single workflow rule that must keep running natively after migration.
+          </p>
+
+          <div class="rule-box">
+            <div class="rule-label">Target release card</div>
+            <div id="rule-target-card" class="rule-value"></div>
+
+            <div class="rule-label">Mandatory condition</div>
+            <div class="rule-value">Every review checklist item is complete</div>
+
+            <label class="toggle-row" for="blocker-toggle">
+              <input type="checkbox" id="blocker-toggle" checked />
+              <span>
+                <strong>Also require the linked blocker to close</strong>
+                <span class="toggle-sub" id="blocker-subtext"></span>
+              </span>
+            </label>
+
+            <div class="rule-label">Native destination action</div>
+            <div class="rule-value">Move release card automatically to <strong>Ready</strong></div>
+          </div>
+
+          <div class="privacy-note" id="schema-preview-box">
+            <div class="privacy-title">Schema-only payload sent to router &amp; peer negotiation</div>
+            <pre id="schema-preview"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: Destination Comparison + Runtime URL Hot-Plug + Approval -->
+    <section id="screen-2" class="screen hidden" aria-labelledby="s2-heading">
+      <div class="screen-header">
+        <div>
+          <h1 id="s2-heading">Compare destinations and approve one commit</h1>
+          <p class="subtitle" id="active-rule-banner"></p>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn secondary" id="back-screen-1">Edit rule</button>
+        </div>
+      </div>
+
+      <div class="compare-grid">
+        <!-- Pre-loaded Rejector Column -->
+        <article class="panel peer-panel" id="rejector-panel" aria-label="Pre-loaded destination comparison">
+          <div class="panel-head">
+            <div>
+              <h2 id="rejector-name">FlatBoard Lite</h2>
+              <div class="peer-origin" id="rejector-origin"></div>
+            </div>
+            <span class="badge blocked">Blocked</span>
+          </div>
+          <p class="consequence-box blocked-box" id="rejector-consequence"></p>
+          <div id="rejector-items" class="disposition-list"></div>
+          <div class="panel-footer">
+            <button type="button" class="btn disabled" disabled>Cannot approve: rule blocked</button>
+          </div>
+        </article>
+
+        <!-- Runtime URL Hot-Plug Column -->
+        <article class="panel peer-panel" id="connected-panel" aria-label="Connect destination by URL">
+          <div class="panel-head">
+            <div>
+              <h2 id="connected-name">Add separately hosted destination</h2>
+              <div class="peer-origin" id="connected-origin">Not hardcoded in Portage build. Connect any Profile 0.2 peer URL at runtime.</div>
+            </div>
+            <span class="badge neutral" id="connected-status-badge">Waiting for URL</span>
+          </div>
+
+          <form id="connect-peer-form" class="connect-form">
+            <label for="peer-url-input" class="sr-only">Destination Profile 0.2 URL</label>
+            <input
+              id="peer-url-input"
+              type="url"
+              placeholder="http://127.0.0.1:4102/agent-manifest.json"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn primary" id="connect-peer-btn">Connect URL</button>
+          </form>
+
+          <div id="connected-empty" class="empty-state">
+            Paste a separately hosted peer URL exposing <code>/agent-manifest.json</code> (Profile 0.2 with CORS). Portage will ask for your consent before contacting that origin.
+          </div>
+
+          <div id="connected-content" class="hidden">
+            <div id="backend-mode-note" class="mode-note"></div>
+            <p class="consequence-box ok-box" id="connected-consequence"></p>
+            <div id="connected-items" class="disposition-list"></div>
+
+            <details class="artifact-details">
+              <summary>Inspect compiled native destination rule</summary>
+              <pre id="compiled-rule-code"></pre>
+            </details>
+
+            <div class="panel-footer">
+              <button type="button" class="btn primary approve-btn" id="approve-commit-btn">
+                Approve &amp; Commit to Isolated Workspace
+              </button>
+            </div>
+          </div>
+
+          <div id="commit-receipt" class="receipt hidden" aria-live="polite">
+            <div class="receipt-head">
+              <strong>Committed &amp; session frozen</strong>
+              <span class="badge preserved">READ-ONLY</span>
+            </div>
+            <p id="receipt-summary"></p>
+            <div class="receipt-actions">
+              <a id="open-dest-link" class="btn primary" target="_blank" rel="noopener">Open Screen 3 in New Tab</a>
+              <a id="open-readback-link" class="btn secondary" target="_blank" rel="noopener">Independent Readback JSON</a>
+              <button type="button" class="btn secondary" id="test-freeze-btn">Verify 403 Write Rejection</button>
+            </div>
+            <div id="freeze-check-result" class="freeze-result"></div>
+            <p class="close-instruction">
+              Next step: open Screen 3 in a new tab, close this Portage tab, then verify that completing only subtasks or only the blocker keeps the release card in <strong>In Review</strong>, and completing both moves it natively to <strong>Ready</strong>.
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Explicit Cross-Origin Consent Dialog -->
+  <dialog id="consent-dialog" class="consent-dialog" aria-labelledby="consent-title">
+    <h2 id="consent-title">Allow cross-origin peer connection?</h2>
+    <p>
+      Portage will fetch the Profile 0.2 manifest and agent network from <code id="consent-origin"></code> and send <strong>schema metadata only</strong> (zero private board text).
+    </p>
+    <div class="dialog-actions">
+      <button type="button" class="btn secondary" id="consent-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="consent-allow">Allow &amp; Negotiate</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+{
+  "id": "65f1a9c2e8b401001a2b3c4d",
+  "name": "Checkout Release 2.4 (Sanitized Trello Export)",
+  "shortUrl": "https://trello.com/b/sanitized24",
+  "lists": [
+    { "id": "list_backlog", "name": "Backlog", "closed": false, "pos": 1000 },
+    { "id": "list_in_progress", "name": "In Progress", "closed": false, "pos": 2000 },
+    { "id": "list_in_review", "name": "In Review", "closed": false, "pos": 3000 },
+    { "id": "list_ready", "name": "Ready", "closed": false, "pos": 4000 },
+    { "id": "list_done", "name": "Done", "closed": false, "pos": 5000 }
+  ],
+  "labels": [
+    { "id": "lbl_release", "name": "release", "color": "blue" },
+    { "id": "lbl_p1", "name": "p1", "color": "red" },
+    { "id": "lbl_backend", "name": "backend", "color": "green" },
+    { "id": "lbl_qa", "name": "qa", "color": "yellow" }
+  ],
+  "cards": [
+    {
+      "id": "card_release_24",
+      "idShort": 101,
+      "name": "Ship Checkout v2.4",
+      "desc": "Production cutover for Checkout v2.4 after review items complete and EUR tax blocker closes.",
+      "idList": "list_in_review",
+      "closed": false,
+      "shortUrl": "https://trello.com/c/rel2401",
+      "idLabels": ["lbl_release", "lbl_p1"],
+      "idChecklists": ["chk_release_review"],
+      "attachments": [
+        {
+          "id": "att_blocker_link",
+          "name": "Blocked by: Fix tax rounding on EUR invoices",
+          "url": "https://trello.com/c/blk2402"
+        }
+      ]
+    },
+    {
+      "id": "card_blocker_eur",
+      "idShort": 102,
+      "name": "Fix tax rounding on EUR invoices",
+      "desc": "Rounding discrepancy on multi-line VAT invoices in EUR currency.",
+      "idList": "list_in_progress",
+      "closed": false,
+      "shortUrl": "https://trello.com/c/blk2402",
+      "idLabels": ["lbl_backend", "lbl_p1"],
+      "idChecklists": [],
+      "attachments": []
+    },
+    {
+      "id": "card_telemetry",
+      "idShort": 103,
+      "name": "Add checkout latency histogram",
+      "desc": "Track p95 confirmation latency by payment provider.",
+      "idList": "list_done",
+      "closed": false,
+      "shortUrl": "https://trello.com/c/tel2403",
+      "idLabels": ["lbl_backend"],
+      "idChecklists": [],
+      "attachments": []
+    },
+    {
+      "id": "card_copy_audit",
+      "idShort": 104,
+      "name": "Review refund email copy",
+      "desc": "Confirm localized strings for DE and FR.",
+      "idList": "list_backlog",
+      "closed": false,
+      "shortUrl": "https://trello.com/c/cpy2404",
+      "idLabels": ["lbl_qa"],
+      "idChecklists": [],
+      "attachments": []
+    },
+    {
+      "id": "card_load_test",
+      "idShort": 105,
+      "name": "Run peak checkout load replay",
+      "desc": "Validate 3x Black Friday request profile against staging.",
+      "idList": "list_done",
+      "closed": false,
+      "shortUrl": "https://trello.com/c/lod2405",
+      "idLabels": ["lbl_qa"],
+      "idChecklists": [],
+      "attachments": []
+    }
+  ],
+  "checklists": [
+    {
+      "id": "chk_release_review",
+      "idCard": "card_release_24",
+      "name": "Release Review",
+      "checkItems": [
+        {
+          "id": "chk_item_rollback",
+          "name": "Verify payment webhook rollback",
+          "state": "incomplete",
+          "pos": 1000
+        },
+        {
+          "id": "chk_item_smoke",
+          "name": "Approve staging smoke run",
+          "state": "incomplete",
+          "pos": 2000
+        }
+      ]
+    }
+  ]
+}

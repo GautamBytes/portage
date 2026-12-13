@@ -1,0 +1,34 @@
+{
+  "profile": "worldwide-agentic-web-mvp/0.2",
+  "brand": {
+    "name": "Portage",
+    "tagline": "Move project boards and user-declared workflow rules across Profile 0.2 open-web peers",
+    "origin": "http://127.0.0.1:4100",
+    "role": "orchestrator-workbench"
+  },
+  "networks": [
+    {
+      "name": "portage_workbench",
+      "front_man": "portage_orchestrator",
+      "hocon": "./portage.network.json",
+      "description": "Parses sanitized board exports in-browser, negotiates schema-only behavioral contracts with user-consented peer origins, and freezes sessions to read-only after approved commit.",
+      "tags": ["portability", "workflow-migration", "open-agentic-web", "profile-0.2"]
+    }
+  ],
+  "llm_router": {
+    "default_provider": "publisher_scoped_router",
+    "endpoint": "/api/router/propose",
+    "byok_allowed": true,
+    "byok_required": false
+  },
+  "peer_policy": "open",
+  "actions": {
+    "agentTools": [
+      "parse_source_board",
+      "extract_schema_metadata",
+      "discover_peer_manifest",
+      "negotiate_behavior_contract",
+      "commit_after_user_approval"
+    ]
+  }
+}

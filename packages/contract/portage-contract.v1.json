@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portage.open-agentic-web.local/contracts/portage-adapter-v1.json",
+  "title": "Portage Destination Peer Contract v1.0.0 (WWAW Profile 0.2)",
+  "description": "Public contract for independently hosted destination peers discovered by URL at runtime via Profile 0.2 agent-manifest.json.",
+  "type": "object",
+  "required": ["profile", "brand", "networks", "portage_adapter"],
+  "properties": {
+    "profile": { "const": "worldwide-agentic-web-mvp/0.2" },
+    "brand": {
+      "type": "object",
+      "required": ["name", "tagline", "origin"],
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "origin": { "type": "string", "format": "uri" }
+      }
+    },
+    "networks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "front_man", "hocon", "description"],
+        "properties": {
+          "name": { "type": "string" },
+          "front_man": { "type": "string" },
+          "hocon": { "type": "string" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "portage_adapter": {
+      "type": "object",
+      "required": ["contract_version", "destination_id", "backend_mode", "capabilities", "endpoints"],
+      "properties": {
+        "contract_version": { "const": "1.0.0" },
+        "destination_id": { "type": "string" },
+        "backend_mode": {
+          "enum": ["YOUTRACK_LIVE", "LOCAL_SANDBOX_FIXTURE", "REJECTOR_ONLY", "EXTERNAL_NATIVE"]
+        },
+        "capabilities": {
+          "type": "object",
+          "required": ["subtasks", "dependency_links", "native_rules"],
+          "properties": {
+            "subtasks": { "type": "boolean" },
+            "dependency_links": { "type": "boolean" },
+            "native_rules": { "type": "boolean" }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "required": ["propose"],
+          "properties": {
+            "propose": { "type": "string" },
+            "commit": { "type": ["string", "null"] },
+            "readback": { "type": ["string", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

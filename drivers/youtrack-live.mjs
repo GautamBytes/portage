@@ -1,0 +1,421 @@
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import vm from 'node:vm';
+
+const execFileAsync = promisify(execFile);
+
+// Executes a compiled @jetbrains/youtrack-scripting-api Issue.onChange rule inside a sandboxed VM.
+export function compileOnChangeRuleInVm(ruleSource) {
+  let registeredRule = null;
+
+  const entities = {
+    State: { fieldType: 'state[1]' },
+    Issue: {
+      onChange(definition) {
+        registeredRule = definition;
+        return definition;
+      }
+    }
+  };
+
+  const sandbox = {
+    exports: {},
+    module: { exports: {} },
+    require(specifier) {
+      if (specifier === '@jetbrains/youtrack-scripting-api/entities') {
+        return entities;
+      }
+      throw new Error(`Disallowed require in workflow VM: ${specifier}`);
+    }
+  };
+
+  const script = new vm.Script(ruleSource, { filename: 'portage-release-gate.js' });
+  script.runInNewContext(sandbox, { timeout: 250 });
+
+  const rule = sandbox.exports.rule || registeredRule;
+  if (!rule || typeof rule.guard !== 'function' || typeof rule.action !== 'function') {
+    throw new Error('Compiled YouTrack rule did not export a valid Issue.onChange guard/action.');
+  }
+  return rule;
+}
+
+export class YouTrackLiveDriver {
+  constructor({
+    baseUrl,
+    token,
+    youtrackAppBin = process.env.YOUTRACK_APP_BIN || '/tmp/portage-yt-cli/node_modules/.bin/youtrack-app'
+  }) {
+    this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
+    this.token = String(token || '');
+    this.youtrackAppBin = youtrackAppBin;
+  }
+
+  get configured() {
+    return Boolean(this.baseUrl && this.token);
+  }
+
+  async request(apiPath, options = {}) {
+    if (!this.configured) {
+      throw new Error('YouTrack live driver requires YOUTRACK_URL and YOUTRACK_TOKEN.');
+    }
+    const res = await fetch(`${this.baseUrl}${apiPath}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: 'application/json',
+        ...(options.body && !(options.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(options.headers || {})
+      }
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = { raw: text };
+    }
+    return { ok: res.ok, status: res.status, data: json };
+  }
+
+  async runCli(args) {
+    const { stdout, stderr } = await execFileAsync(
+      this.youtrackAppBin,
+      [...args, '--host', this.baseUrl, '--token', this.token],
+      { timeout: 30000 }
+    );
+    return { stdout: stdout.trim(), stderr: stderr.trim() };
+  }
+
+  async verifyConnectivity() {
+    return this.request('/api/users/me?fields=id,login,name');
+  }
+
+  async ensureTag(tagName) {
+    const search = await this.request(
+      `/api/tags?fields=id,name&query=${encodeURIComponent(tagName)}`
+    );
+    const existing = Array.isArray(search.data)
+      ? search.data.find((t) => t.name === tagName)
+      : null;
+    if (existing) return existing;
+
+    const created = await this.request('/api/tags?fields=id,name', {
+      method: 'POST',
+      body: JSON.stringify({ name: tagName })
+    });
+    if (!created.ok) {
+      throw new Error(`Failed to create YouTrack tag "${tagName}": HTTP ${created.status} ${JSON.stringify(created.data)}`);
+    }
+    return created.data;
+  }
+
+  async ensureStateFieldAndBundle(projectId, shortName, stateNames) {
+    const cfList = await this.request(
+      '/api/admin/customFieldSettings/customFields?fields=id,name,fieldType(id)'
+    );
+    const stateField = Array.isArray(cfList.data)
+      ? cfList.data.find((f) => f.name === 'State' && f.fieldType?.id === 'state[1]')
+      : null;
+    if (!stateField) {
+      throw new Error('Could not locate global State custom field in YouTrack.');
+    }
+
+    const bundleName = `Portage States ${shortName}`;
+    const values = stateNames.map((name, idx) => ({
+      name,
+      isResolved: name === 'Done',
+      ordinal: idx,
+      $type: 'StateBundleElement'
+    }));
+
+    const bundleRes = await this.request(
+      '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)',
+      {
+        method: 'POST',
+        body: JSON.stringify({ name: bundleName, values })
+      }
+    );
+    if (!bundleRes.ok) {
+      throw new Error(`Failed to create State bundle: HTTP ${bundleRes.status} ${JSON.stringify(bundleRes.data)}`);
+    }
+
+    const existingFields = await this.request(
+      `/api/admin/projects/${projectId}/customFields?fields=id,field(id,name)`
+    );
+    const existingStatePcf = Array.isArray(existingFields.data)
+      ? existingFields.data.find((pcf) => pcf.field?.name === 'State')
+      : null;
+
+    if (existingStatePcf) {
+      const updateRes = await this.request(
+        `/api/admin/projects/${projectId}/customFields/${existingStatePcf.id}?fields=id,bundle(id,name)`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            $type: 'StateProjectCustomField',
+            bundle: { id: bundleRes.data.id, $type: 'StateBundle' },
+            canBeEmpty: false
+          })
+        }
+      );
+      if (!updateRes.ok) {
+        throw new Error(`Failed to update project State bundle: HTTP ${updateRes.status} ${JSON.stringify(updateRes.data)}`);
+      }
+    } else {
+      const attachRes = await this.request(
+        `/api/admin/projects/${projectId}/customFields?fields=id,field(name),bundle(id,name)`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            $type: 'StateProjectCustomField',
+            field: { id: stateField.id, $type: 'CustomField' },
+            bundle: { id: bundleRes.data.id, $type: 'StateBundle' },
+            canBeEmpty: false
+          })
+        }
+      );
+      if (!attachRes.ok) {
+        throw new Error(`Failed to attach State field to project: HTTP ${attachRes.status} ${JSON.stringify(attachRes.data)}`);
+      }
+    }
+    return bundleRes.data;
+  }
+
+  async createIsolatedProject({ name, shortName, leaderId }) {
+    const res = await this.request('/api/admin/projects?fields=id,name,shortName', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        shortName,
+        leader: { id: leaderId }
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to create isolated YouTrack project: HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    return res.data;
+  }
+
+  async uploadAndAttachWorkflowApp(compiled, projectShortName) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portage-yt-app-'));
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'manifest.json'), compiled.appManifestJson, 'utf8');
+      fs.writeFileSync(path.join(tmpDir, compiled.ruleFilename), compiled.ruleSource, 'utf8');
+
+      await this.runCli(['app', 'validate', '--directory', tmpDir]);
+      const uploadOut = await this.runCli(['app', 'upload', '--directory', tmpDir]);
+      const attachOut = await this.runCli([
+        'app',
+        'attach',
+        '--app',
+        compiled.workflowName,
+        '--project',
+        projectShortName
+      ]);
+      const enableOut = await this.runCli([
+        'app',
+        'enable',
+        '--app',
+        compiled.workflowName,
+        '--project',
+        projectShortName
+      ]);
+
+      // Detach built-in subtask auto-resolver if attached so only Portage's rule governs Ready transitions.
+      try {
+        await this.runCli([
+          'app',
+          'detach',
+          '--app',
+          '@jetbrains/youtrack-workflow-subtasks',
+          '--project',
+          projectShortName
+        ]);
+      } catch {
+        // Not attached on clean custom projects.
+      }
+
+      const reqErrors = await this.runCli([
+        'app',
+        'requirement-errors',
+        '--app',
+        compiled.workflowName,
+        '--json'
+      ]);
+      return {
+        uploadOut: uploadOut.stdout,
+        attachOut: attachOut.stdout,
+        enableOut: enableOut.stdout,
+        requirementErrors: reqErrors.stdout ? JSON.parse(reqErrors.stdout) : null
+      };
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  async createIssue({ projectId, summary, description = '', stateName, tagIds = [] }) {
+    const res = await this.request(
+      '/api/issues?fields=id,idReadable,summary,customFields(name,value(name)),tags(id,name)',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          project: { id: projectId },
+          summary,
+          description,
+          customFields: [
+            {
+              name: 'State',
+              $type: 'StateIssueCustomField',
+              value: { name: stateName }
+            }
+          ],
+          tags: tagIds.map((id) => ({ id }))
+        })
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to create YouTrack issue "${summary}": HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    return res.data;
+  }
+
+  async applyLinkCommand(issueIdReadable, query) {
+    const res = await this.request('/api/commands', {
+      method: 'POST',
+      body: JSON.stringify({
+        query,
+        issues: [{ idReadable: issueIdReadable }]
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to run YouTrack command "${query}" on ${issueIdReadable}: HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    return res.data;
+  }
+
+  async setIssueState(issueIdReadable, stateName) {
+    const res = await this.request(
+      `/api/issues/${issueIdReadable}?fields=id,idReadable,summary,customFields(name,value(name))`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          customFields: [
+            {
+              name: 'State',
+              $type: 'StateIssueCustomField',
+              value: { name: stateName }
+            }
+          ]
+        })
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to set State="${stateName}" on ${issueIdReadable}: HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    return res.data;
+  }
+
+  async readIssue(issueIdReadable) {
+    const res = await this.request(
+      `/api/issues/${issueIdReadable}?fields=id,idReadable,summary,customFields(name,value(name)),tags(name),links(direction,linkType(name,sourceToTarget,targetToSource),issues(idReadable,summary,customFields(name,value(name))))`
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to read issue ${issueIdReadable}: HTTP ${res.status}`);
+    }
+    const stateField = (res.data.customFields || []).find((f) => f.name === 'State');
+    return {
+      ...res.data,
+      stateName: stateField?.value?.name || null
+    };
+  }
+
+  async provisionBoardWorkspace(commitPayload, compiled) {
+    const me = await this.verifyConnectivity();
+    if (!me.ok) {
+      throw new Error(`YouTrack auth failed: HTTP ${me.status}`);
+    }
+    const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const shortName = `PG${suffix}`;
+    const project = await this.createIsolatedProject({
+      name: `Portage ${shortName} (${commitPayload.boardName})`,
+      shortName,
+      leaderId: me.data.id
+    });
+
+    const stateNames = ['Backlog', 'In Progress', 'In Review', 'Ready', 'Done'];
+    await this.ensureStateFieldAndBundle(project.id, shortName, stateNames);
+    const gateTag = await this.ensureTag('portage-release-gate');
+
+    const cardIdToIssue = new Map();
+    const createdSubtasks = [];
+    const createdIssues = [];
+
+    for (const card of commitPayload.cards) {
+      const isTarget = card.id === commitPayload.ruleSpec.targetCardId;
+      const issue = await this.createIssue({
+        projectId: project.id,
+        summary: card.name,
+        stateName: stateNames.includes(card.listName) ? card.listName : 'Backlog',
+        tagIds: isTarget ? [gateTag.id] : []
+      });
+      cardIdToIssue.set(card.id, issue);
+      createdIssues.push({ ...issue, kind: isTarget ? 'release_card' : 'card' });
+
+      for (const cl of card.checklists || []) {
+        for (const item of cl.items || []) {
+          const sub = await this.createIssue({
+            projectId: project.id,
+            summary: item.name,
+            stateName: item.complete ? 'Done' : 'In Progress'
+          });
+          await this.applyLinkCommand(sub.idReadable, `subtask of ${issue.idReadable}`);
+          createdSubtasks.push(sub);
+          createdIssues.push({ ...sub, kind: 'subtask' });
+        }
+      }
+    }
+
+    let dependencyLinks = 0;
+    const blockerIssues = [];
+    for (const card of commitPayload.cards) {
+      const from = cardIdToIssue.get(card.id);
+      if (!from) continue;
+      for (const link of card.links || []) {
+        const to = cardIdToIssue.get(link.targetCardId);
+        if (to) {
+          await this.applyLinkCommand(from.idReadable, `depends on ${to.idReadable}`);
+          dependencyLinks += 1;
+          blockerIssues.push(to);
+        }
+      }
+    }
+
+    const appInstall = await this.uploadAndAttachWorkflowApp(compiled, shortName);
+    const releaseIssue = cardIdToIssue.get(commitPayload.ruleSpec.targetCardId);
+
+    return {
+      workspaceId: project.id,
+      projectShortName: shortName,
+      backendMode: 'YOUTRACK_LIVE',
+      workspaceUrl: `${this.baseUrl}/issues/${shortName}`,
+      releaseIssueUrl: `${this.baseUrl}/issue/${releaseIssue.idReadable}`,
+      releaseIssueId: releaseIssue.idReadable,
+      subtaskIds: createdSubtasks.map((s) => s.idReadable),
+      blockerIds: blockerIssues.map((b) => b.idReadable),
+      counts: {
+        totalIssues: createdIssues.length,
+        importedCards: commitPayload.cards.length,
+        translatedSubtasks: createdSubtasks.length,
+        subtaskLinks: createdSubtasks.length,
+        dependencyLinks
+      },
+      appInstall
+    };
+  }
+}

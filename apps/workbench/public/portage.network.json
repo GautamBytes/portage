@@ -1,0 +1,27 @@
+{
+  "profile": "worldwide-agentic-web-mvp/0.2",
+  "network_name": "portage_workbench",
+  "tools": [
+    {
+      "name": "portage_orchestrator",
+      "instructions": "Run locally inside the browser. Never send private board text to the model router or peer proposal endpoints. Require explicit user consent before contacting any new peer origin, compare preserved, translated, and blocked semantics, commit only on explicit approval, and freeze the session read-only immediately after commit.",
+      "tools": [
+        "schema_privacy_guard",
+        "peer_manifest_loader",
+        "approval_commit_gate"
+      ]
+    },
+    {
+      "name": "schema_privacy_guard",
+      "instructions": "Strip card titles, descriptions, and checklist text before building schemaMetadata for negotiation."
+    },
+    {
+      "name": "peer_manifest_loader",
+      "instructions": "Fetch Profile 0.2 agent-manifest.json and linked network JSON over CORS only after explicit user origin consent."
+    },
+    {
+      "name": "approval_commit_gate",
+      "instructions": "Send designated commit fields only after user approval, then mark the session committed_readonly."
+    }
+  ]
+}
