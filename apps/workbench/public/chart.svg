@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 540" fill="none">
+ <defs>
+  <pattern id="p" width="36" height="36" patternUnits="userSpaceOnUse">
+   <path d="M36 0H0V36" stroke="#7cafff" stroke-opacity=".13"/>
+   <path d="M0 4V0h4" stroke="#9ce2ff" stroke-opacity=".25"/>
+  </pattern>
+  <path id="contour" d="M530-35C412 22 552 143 446 183S291 216 344 305s23 119 91 162 153 0 181 80"/>
+ </defs>
+ <path d="M0 0h540v540H0z" fill="url(#p)"/>
+ <g stroke="#6ebafa" stroke-opacity=".19" stroke-width="1">
+  <use href="#contour"/>
+  <use href="#contour" transform="translate(9 9)"/>
+  <use href="#contour" transform="translate(25 13)"/>
+  <use href="#contour" transform="translate(45 18)"/>
+  <use href="#contour" transform="translate(62 22)"/>
+  <use href="#contour" transform="translate(74 26)"/>
+  <use href="#contour" transform="translate(87 31)"/>
+  <use href="#contour" transform="translate(110 34)"/>
+  <use href="#contour" transform="translate(133 39)"/>
+  <use href="#contour" transform="rotate(180 187 260)"/>
+  <use href="#contour" transform="rotate(180 194 270)"/>
+  <use href="#contour" transform="rotate(180 199 270)"/>
+ </g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 190" preserveAspectRatio="none">
+ <defs>
+  <pattern id="ripple" width="224" height="42" patternUnits="userSpaceOnUse" fill="none" stroke-linecap="round">
+   <path d="M14 7h28m8 0h8m50 14h58m-82 8h12m80-8h4m20-14h12" stroke="#166cde" stroke-width="4"/>
+   <path d="M40 21h15m-43 8h37m88 3h13m-32-20h17m15 0h9m50 20h12" stroke="#acfaff" stroke-width="3"/>
+  </pattern>
+  <path id="swells" d="M0 119Q100 106 187 124T385 123T601 127T890 122T1180 126T1440 110V190H0Z"/>
+  <path id="cloud" fill="white" d="M0 37q5-13 25-12C25 7 56 4 65 19q19-37 50 1 24-4 22 10 23-1 27 7Z"/>
+ </defs>
+ <use href="#cloud" x="-97" y="39" opacity=".44"/>
+ <use href="#cloud" x="1243" y="64" opacity=".64"/>
+ <path fill="#48caff" d="M0 96q35 0 69 13t77 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t80 0t91 0V190H0Z"/>
+ <use href="#swells" fill="#2696f8"/>
+ <use href="#swells" fill="url(#ripple)"/>
+ <path d="M0 148Q112 126 244 159T565 150T870 160T1185 149T1440 151V190H0Z" fill="#a1f7f2"/>
+ <path d="M0 156Q112 134 244 167T565 158T870 168T1185 157T1440 159V190H0Z" fill="#edf9ff"/>
+</svg>

@@ -1,19 +1,27 @@
-# Portage Demo Read-Aloud Script (Under 2 Minutes)
+# Portage Recording Aid (1m 48s Silent Cut, 242 Spoken Words)
 
-Target pacing: 105 to 115 seconds. Record silent browser footage first, then lay your own voice over these four beats.
+Adapt these cues in your own words over `docs/media/portage-silent-demo-cut.mp4` (1280x720, 30 fps H.264, 108 s, silent, no music). Pace is 134 WPM across 8 beats matching `docs/screenshots/public-cloud/`.
 
-## Beat 1 (0:00 to 0:25) — Screen 1: Source board and user-declared rule
+### 0:00 to 0:22 — `01-screen1-board-and-rule.png` (22s)
+> Most migration tools copy cards and drop team rules. Portage runs in the browser on Open Agentic Web Profile 0.2. This Trello release should move to Ready only when both review items and the blocker close. Portage shares only schema details during negotiation.
 
-"Most migration tools copy cards and silently drop how your team actually works. This is Portage, built on Open Agentic Web Profile 0.2. On Screen 1, I load a sanitized Trello release board directly in the browser with no API key and no login. Here is the release card, Ship Checkout v2.4, its two review checklist items, and its linked EUR tax blocker. Because Trello exports do not contain automations, I explicitly declare the rule that must survive: move the release card to Ready only when every review item is complete and the linked blocker closes. Notice the schema preview on the bottom right: zero private card text ever leaves the browser during negotiation."
+### 0:22 to 0:34 — `02-screen2-consent-dialog.png` (12s)
+> On Screen 2, FlatBoard Lite loads cross-origin and blocks the rule. Now I paste a separately hosted peer URL at runtime, and Portage asks consent first.
 
-## Beat 2 (0:25 to 0:55) — Screen 2: Refusal and runtime URL hot-plug
+### 0:34 to 0:48 — `03-screen2-compare-live-peer.png` (14s)
+> YouTrack Native Workflow Peer responds in YOUTRACK_LIVE mode. FlatBoard blocks the rule, while this peer translates checklists to subtasks, preserves the blocker link, and compiles a native YouTrack workflow.
 
-"On Screen 2, our first destination peer, FlatBoard Lite, loads over CORS from a separate origin. It preserves all five cards, flattens checklists into text, and explicitly blocks the release rule so approval stays disabled. Now I connect a separately hosted destination peer by pasting its public Profile 0.2 manifest URL at runtime with zero changes to Portage. Portage asks my explicit consent before contacting the new origin, sends schema metadata only, and shows the peer's proposal inline: checklists become native subtasks, the card URL becomes a depends-on link, and the rule compiles into a native JetBrains YouTrack Issue.onChange workflow."
+### 0:48 to 1:03 — `04-screen2-commit-freeze-403.png` (15s)
+> After checking the compiled rule code, I approve one isolated Cloud commit. Portage freezes the old import session read-only, confirmed by Verify 403 Write Rejection. Next, I open Screen 3 and close Portage.
 
-## Beat 3 (0:55 to 1:15) — Approve, isolate, freeze, and close Portage
+### 1:03 to 1:14 — `05-screen3-release-guard-403.png` (11s)
+> Portage is closed. This signed-out view reads live YouTrack Cloud data. It lets me complete tasks, but a direct edit to the release card returns 403.
 
-"I click Approve and Commit once. The peer creates a fresh isolated YouTrack project, installs and attaches the native rule programmatically, and immediately freezes Portage's import session to read-only. Clicking Verify 403 proves the old session rejects any further writes. Now I open Screen 3 in a new tab and close Portage completely."
+### 1:14 to 1:24 — `06-screen3-incomplete-subtasks-in-review.png` (10s)
+> First incomplete check: both review subtasks are Done while the blocker stays In Progress. Real YouTrack reads back Ship Checkout v2.4 still In Review.
 
-## Beat 4 (1:15 to 1:55) — Screen 3: Bounded native YouTrack proof and readback
+### 1:24 to 1:34 — `07-screen3-incomplete-blocker-in-review.png` (10s)
+> Second incomplete check: I reopen one subtask and close the blocker. YouTrack still keeps Ship Checkout v2.4 in In Review.
 
-"Portage is closed. I am on the bounded proof view backed by real hosted JetBrains YouTrack Cloud, with global guest access kept off. First, clicking Verify Release-Card Mutation Blocked returns HTTP 403, proving this view cannot touch the release card directly. First negative control: I mark both review subtasks Done while leaving the blocker In Progress. YouTrack reads back Ship Checkout v2.4 still in In Review. Second negative control: I reopen one subtask and close the blocker. Still In Review. Finally, I close the last subtask. YouTrack's own native workflow moves Ship Checkout v2.4 to Ready, confirmed live in the independent read-only readback JSON along with all five cards, two subtasks, and live YouTrack links."
+### 1:34 to 1:48 — `08-screen3-native-ready-readback.png` (14s)
+> Finally, I close the last subtask. YouTrack's native workflow moves the release to Ready. In this run it takes under a second, and the live readback shows five cards, two subtasks, and the blocker link.

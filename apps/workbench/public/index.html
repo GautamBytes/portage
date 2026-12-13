@@ -3,196 +3,264 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Portage — Move Boards and Rules Across Open Agentic Web Peers</title>
+  <title>Portage · Board migration</title>
+  <link rel="icon" href="./portage.svg" type="image/svg+xml" />
+  <link rel="preload" as="font" type="font/woff2" href="./Titan.woff2" crossorigin />
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./shell.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-name">Portage</span>
-        <span class="brand-tag">Profile 0.2 · Browser-executed · No key required</span>
-      </div>
-      <nav class="screen-tabs" aria-label="Portage views">
-        <button type="button" class="tab active" id="tab-screen-1" aria-pressed="true">1. Source board &amp; rule</button>
-        <button type="button" class="tab" id="tab-screen-2" aria-pressed="false">2. Compare &amp; approve</button>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="rule" viewBox="0 0 24 24"><rect x="2" y="2" width="8" height="8" rx="2"/><rect x="14" y="14" width="8" height="8" rx="2"/><path d="M6 10v5q0 3 3 3h5M14 6h7m-3.5-3.5v7"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v7q0 6-8 10-8-4-8-10V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+    <symbol id="chain" viewBox="0 0 24 24"><path d="m9 15 6-6m-5 0 4-4a4 4 0 1 1 6 6l-4 4m-2 0-4 4a4 4 0 1 1-6-6l4-4"/></symbol>
+    <symbol id="tasks" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11m-11 6h11M2 5l2 2 3-4m-5 9 2 2 3-4m-5 9 2 2 3-4"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 2 3 14h8l-1 8 11-13h-8Z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1ZM14 5l5 5"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="box" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18m-12 0v11"/></symbol>
+    <symbol id="comp" viewBox="0 0 24 24"><path d="M3 7h13m-4-4 4 4-4 4m9 6H8m4 4-4-4 4-4"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 22V4Q9 1 13 4T21 4V15Q17 18 13 15T5 15"/></symbol>
+    <symbol id="ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="5" stroke="#ff8864"/><circle cx="12" cy="12" r="9" stroke-width="5" stroke-dasharray="5 9.14" stroke-dashoffset="2.5" stroke-linecap="butt" stroke="white"/></symbol>
+    <symbol id="ticket" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10m-10 5h5"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M12 8v5m0 3v.3"/><circle cx="12" cy="12" r="9.2"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></symbol>
+    <symbol id="verified" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="m8 12 3 3 5-6"/></symbol>
+  </svg>
+  <header class="topbar" id="top">
+    <div class="wrap bar">
+      <div class="wordmark"><img class="boat" data-reaction="Make the tugboat puff steam" src="./portage.svg" width="36" height="36" alt="">Port<span>age</span></div>
+      <nav class="steps" aria-label="Migration steps">
+        <button class="step active" id="tab-screen-1" aria-pressed="true" aria-controls="screen-1"><img src="./nav-board.svg" alt="">Source board</button>
+        <button class="step" id="tab-screen-2" aria-pressed="false" aria-controls="screen-2" disabled><img src="./nav-compare.svg" alt="">Compare</button>
+        <button class="step" id="verify-help" aria-haspopup="dialog" disabled><img src="./nav-verify.svg" alt="">Verify</button>
+        <a class="step" id="proof-step" hidden target="_blank" rel="noopener"><img src="./nav-verify.svg" alt="">Verify</a>
       </nav>
-      <div class="meta-links">
-        <a href="./agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
-        <a href="./contracts/portage-contract.v1.json" target="_blank" rel="noopener">Contract</a>
-      </div>
+      <button class="help" id="show-guide"><svg aria-hidden="true"><use href="#ring"/></svg>How it works</button>
     </div>
   </header>
 
-  <main class="container">
-    <div id="global-error" class="alert error hidden" role="alert"></div>
-
-    <!-- SCREEN 1: Source Board + User-Declared Rule -->
-    <section id="screen-1" class="screen" aria-labelledby="s1-heading">
-      <div class="screen-header">
-        <div>
-          <h1 id="s1-heading">Choose what must survive migration</h1>
-          <p class="subtitle">
-            Source data stays local in your browser. Model and peer proposals receive schema metadata only, never private card text.
-          </p>
-        </div>
-        <div class="header-actions">
-          <label class="file-btn" for="trello-upload">Load Trello JSON</label>
-          <input id="trello-upload" type="file" accept=".json,application/json" class="sr-only" />
-          <button type="button" class="btn primary" id="to-screen-2">Compare destinations</button>
+  <main>
+    <div class="wrap alert hidden" id="global-error" role="alert"></div>
+    <section id="screen-1" aria-labelledby="s1-heading">
+      <div class="mast">
+        <div class="wrap">
+          <h1 id="s1-heading" tabindex="-1">Move your project board.<br><em>Keep the rules that run it.</em></h1>
+          <p>Check which tools can run your release rule.</p>
         </div>
       </div>
-
-      <div class="two-col">
-        <div class="panel">
-          <div class="panel-head">
-            <h2 id="board-title">Source board</h2>
-            <span class="pill neutral" id="board-stats"></span>
+      <div class="wrap work-grid">
+        <section class="panel board" aria-labelledby="board-title">
+          <div class="board-head">
+            <div class="board-name">
+              <span class="trello" aria-hidden="true"></span>
+              <div>
+                <div class="source-info">Trello <span id="source-type">Sample board</span></div>
+                <h2 id="board-title">Loading board…</h2>
+              </div>
+            </div>
+            <div class="file-controls">
+              <button class="subtle hidden" id="reset-sample">Use sample</button>
+              <label class="btn secondary upload" for="trello-upload" title="Upload Trello JSON">
+                <svg><use href="#upload"/></svg>Upload<span class="format"> JSON</span>
+                <input id="trello-upload" aria-label="Upload Trello JSON" type="file" accept=".json,application/json" class="sr-only">
+              </label>
+            </div>
+          </div>
+          <div class="list-tools">
+            <span id="board-stats"></span>
+            <div class="lane-controls" hidden>
+              <button id="previous-list" aria-label="Previous list"><svg><use href="#arrow"/></svg></button>
+              <button id="next-list" aria-label="Next list"><svg><use href="#arrow"/></svg></button>
+            </div>
+            <div class="view-toggle" role="group" aria-label="Board layout">
+              <button id="list-view" aria-pressed="true" title="List view"><svg><use href="#tasks"/></svg>List</button>
+              <button id="board-view" aria-pressed="false" title="Group by Trello list"><svg><use href="#box"/></svg>Board</button>
+            </div>
           </div>
           <div id="source-cards" class="card-stack"></div>
-        </div>
+          <button class="more-cards" id="more-cards" aria-expanded="false" aria-controls="source-cards"></button>
+        </section>
 
-        <div class="panel rule-panel">
-          <div class="panel-head">
-            <h2>User-declared rule</h2>
-            <span class="pill neutral">Explicit user choice</span>
+        <section class="panel rule-panel" aria-labelledby="rule-title">
+          <div class="rule-head">
+            <h2 id="rule-title">Release rule</h2>
+            <p>Trello exports omit automations. Set the rule your new board must follow.</p>
           </div>
-          <p class="hint">
-            Trello JSON exports do not contain board automations. Declare the single workflow rule that must keep running natively after migration.
-          </p>
-
-          <div class="rule-box">
-            <div class="rule-label">Target release card</div>
-            <div id="rule-target-card" class="rule-value"></div>
-
-            <div class="rule-label">Mandatory condition</div>
-            <div class="rule-value">Every review checklist item is complete</div>
-
-            <label class="toggle-row" for="blocker-toggle">
-              <input type="checkbox" id="blocker-toggle" checked />
-              <span>
-                <strong>Also require the linked blocker to close</strong>
-                <span class="toggle-sub" id="blocker-subtext"></span>
-              </span>
-            </label>
-
-            <div class="rule-label">Native destination action</div>
-            <div class="rule-value">Move release card automatically to <strong>Ready</strong></div>
+          <div class="rule-editor">
+            <div class="flow">
+              <div class="node">
+                <span class="node-icon"><svg><use href="#tasks"/></svg></span>
+                <div><span class="eyebrow">When</span><h3 id="task-condition">All review tasks are complete</h3></div>
+                <span class="required"><svg><use href="#lock"/></svg>Required</span>
+              </div>
+              <label class="node blocker" for="blocker-toggle">
+                <span class="node-icon"><svg><use href="#chain"/></svg></span>
+                <span><span class="eyebrow" id="blocker-join">And</span><strong>The linked blocker is closed</strong><span id="blocker-subtext"></span></span>
+                <input type="checkbox" id="blocker-toggle" role="switch" aria-label="Require linked blocker to close" checked />
+              </label>
+              <div class="node action">
+                <span class="node-icon"><svg><use href="#bolt"/></svg></span>
+                <div><span class="eyebrow">Then</span><h3>Move <span id="rule-target-card"></span> to <span class="ready">Ready</span></h3></div>
+              </div>
+            </div>
+            <button class="btn primary" id="to-screen-2" disabled>Compare destinations<svg><use href="#arrow"/></svg></button>
+            <div class="privacy">
+              <svg><use href="#shield"/></svg>
+              <p>Card content stays local until approval.</p>
+              <button id="show-schema">View schema</button>
+            </div>
           </div>
-
-          <div class="privacy-note" id="schema-preview-box">
-            <div class="privacy-title">Schema-only payload sent to router &amp; peer negotiation</div>
-            <pre id="schema-preview"></pre>
-          </div>
-        </div>
+        </section>
       </div>
     </section>
 
-    <!-- SCREEN 2: Destination Comparison + Runtime URL Hot-Plug + Approval -->
-    <section id="screen-2" class="screen hidden" aria-labelledby="s2-heading">
-      <div class="screen-header">
-        <div>
-          <h1 id="s2-heading">Compare destinations and approve one commit</h1>
-          <p class="subtitle" id="active-rule-banner"></p>
-        </div>
-        <div class="header-actions">
-          <button type="button" class="btn secondary" id="back-screen-1">Edit rule</button>
+    <section id="screen-2" class="hidden" aria-labelledby="s2-heading">
+      <div class="compare-mast">
+        <div class="wrap compare-heading">
+          <div>
+            <h1 id="s2-heading" tabindex="-1">Compare <em>destinations.</em></h1>
+            <p id="active-rule-banner"></p>
+            <button class="btn secondary" id="back-screen-1"><svg><use href="#pencil"/></svg>Edit rule</button>
+          </div>
+          <img class="lookout" data-reaction="Make the octopus zoom in" src="./lookout.svg" width="490" height="275" alt="">
         </div>
       </div>
-
-      <div class="compare-grid">
-        <!-- Pre-loaded Rejector Column -->
-        <article class="panel peer-panel" id="rejector-panel" aria-label="Pre-loaded destination comparison">
+      <div class="wrap receipt hidden" id="commit-receipt" aria-live="polite">
+        <div class="receipt-head">
+          <div class="heading"><span class="seal"><svg><use href="#check"/></svg></span><h2>Import complete</h2><span class="badge preserved">Read-only</span></div>
+          <a id="open-dest-link" class="btn primary" target="_blank" rel="noopener">Verify workflow<svg><use href="#out"/></svg></a>
+        </div>
+        <p id="receipt-summary"></p>
+        <div class="receipt-actions">
+          <a id="open-readback-link" class="subtle" target="_blank" rel="noopener">Readback JSON<svg><use href="#out"/></svg></a>
+          <button id="test-freeze-btn" class="subtle"><svg><use href="#lock"/></svg>Test write protection</button>
+          <span id="freeze-check-result"></span>
+        </div>
+      </div>
+      <div class="wrap compare-grid">
+        <article class="panel peer-panel" id="rejector-panel">
           <div class="panel-head">
-            <div>
-              <h2 id="rejector-name">FlatBoard Lite</h2>
-              <div class="peer-origin" id="rejector-origin"></div>
-            </div>
-            <span class="badge blocked">Blocked</span>
+            <img class="friend crab" data-reaction="Make the crab dance" src="./crab.svg" alt="">
+            <span class="decision blocked"><svg><use href="#alert"/></svg>Blocked</span>
+            <h2 id="rejector-name">FlatBoard Lite</h2>
+            <div class="peer-origin" id="rejector-origin"></div>
           </div>
-          <p class="consequence-box blocked-box" id="rejector-consequence"></p>
-          <div id="rejector-items" class="disposition-list"></div>
-          <div class="panel-footer">
-            <button type="button" class="btn disabled" disabled>Cannot approve: rule blocked</button>
+          <div class="assessment">
+            <p class="outcome blocked-box" id="rejector-consequence">Checking compatibility…</p>
+            <div id="rejector-items" class="disposition-list"></div>
+            <p class="mode-note">Portage won’t send board content to a destination that can’t enforce your rule.</p>
+            <button class="btn disabled" disabled><svg><use href="#lock"/></svg>Approval blocked</button>
           </div>
         </article>
-
-        <!-- Runtime URL Hot-Plug Column -->
-        <article class="panel peer-panel" id="connected-panel" aria-label="Connect destination by URL">
+        <article class="panel peer-panel" id="connected-panel">
           <div class="panel-head">
-            <div>
-              <h2 id="connected-name">Add separately hosted destination</h2>
-              <div class="peer-origin" id="connected-origin">Not hardcoded in Portage build. Connect any Profile 0.2 peer URL at runtime.</div>
+            <img class="friend crab" data-reaction="Make the crab dance" src="./crab.svg" alt="">
+            <img class="friend turtle" data-reaction="Make the turtle wave" src="./turtle.svg" alt="">
+            <img class="friend tug" data-reaction="Make the tugboat puff steam" src="./portage.svg" alt="">
+            <span class="decision neutral" id="connected-status-badge">Not connected</span>
+            <h2 id="connected-name">Connect a destination</h2>
+            <div class="connection-state">
+              <div class="peer-origin" id="connected-origin">Profile 0.2 peer</div>
+              <button id="change-peer" class="subtle hidden">Change URL</button>
             </div>
-            <span class="badge neutral" id="connected-status-badge">Waiting for URL</span>
           </div>
-
-          <form id="connect-peer-form" class="connect-form">
-            <label for="peer-url-input" class="sr-only">Destination Profile 0.2 URL</label>
-            <input
-              id="peer-url-input"
-              type="url"
-              placeholder="https://peer.example/agent-manifest.json"
-              autocomplete="off"
-              required
-            />
-            <button type="submit" class="btn primary" id="connect-peer-btn">Connect URL</button>
+          <form id="connect-peer-form">
+            <div class="manifest-label">
+              <label for="peer-url-input">Destination manifest URL</label>
+              <button id="use-local" type="button" class="subtle hidden">Use local demo URL<svg><use href="#arrow"/></svg></button>
+            </div>
+            <div class="connect-row">
+              <input id="peer-url-input" type="url" placeholder="https://peer.example/agent-manifest.json" autocomplete="off" required>
+              <button type="submit" class="btn primary" id="connect-peer-btn">Connect</button>
+            </div>
           </form>
-
-          <div id="connected-empty" class="empty-state">
-            Paste a separately hosted peer URL exposing <code>/agent-manifest.json</code> (Profile 0.2 with CORS). Portage will ask for your consent before contacting that origin.
+          <div id="connected-empty">
+            <img class="route" src="./bearing.svg" width="420" height="150" alt="">
+            <h3>Where to next?</h3>
+            <p>Paste a YouTrack peer URL or another compatible manifest. Portage asks before contacting a new destination.</p>
           </div>
-
-          <div id="connected-content" class="hidden">
-            <div id="backend-mode-note" class="mode-note"></div>
-            <p class="consequence-box ok-box" id="connected-consequence"></p>
+          <div id="connected-content" class="assessment hidden" aria-live="polite">
+            <p class="outcome" id="connected-consequence"></p>
             <div id="connected-items" class="disposition-list"></div>
-
             <details class="artifact-details">
-              <summary>Inspect compiled native destination rule</summary>
+              <summary><svg><use href="#code"/></svg>Inspect compiled rule<svg><use href="#down"/></svg></summary>
               <pre id="compiled-rule-code"></pre>
             </details>
-
-            <div class="panel-footer">
-              <button type="button" class="btn primary approve-btn" id="approve-commit-btn">
-                Approve &amp; Commit to Isolated Workspace
-              </button>
-            </div>
-          </div>
-
-          <div id="commit-receipt" class="receipt hidden" aria-live="polite">
-            <div class="receipt-head">
-              <strong>Committed &amp; session frozen</strong>
-              <span class="badge preserved">READ-ONLY</span>
-            </div>
-            <p id="receipt-summary"></p>
-            <div class="receipt-actions">
-              <a id="open-dest-link" class="btn primary" target="_blank" rel="noopener">Open Screen 3 in New Tab</a>
-              <a id="open-readback-link" class="btn secondary" target="_blank" rel="noopener">Independent Readback JSON</a>
-              <button type="button" class="btn secondary" id="test-freeze-btn">Verify 403 Write Rejection</button>
-            </div>
-            <div id="freeze-check-result" class="freeze-result"></div>
-            <p class="close-instruction">
-              Next step: open Screen 3 in a new tab, close this Portage tab, then verify that completing only subtasks or only the blocker keeps the release card in <strong>In Review</strong>, and completing both moves it natively to <strong>Ready</strong>.
-            </p>
+            <p id="backend-mode-note" class="mode-note"></p>
+            <button class="btn primary" id="approve-commit-btn" disabled>Approve import</button>
           </div>
         </article>
       </div>
     </section>
   </main>
 
-  <!-- Explicit Cross-Origin Consent Dialog -->
-  <dialog id="consent-dialog" class="consent-dialog" aria-labelledby="consent-title">
-    <h2 id="consent-title">Allow cross-origin peer connection?</h2>
-    <p>
-      Portage will fetch the Profile 0.2 manifest and agent network from <code id="consent-origin"></code> and send <strong>schema metadata only</strong> (zero private board text).
-    </p>
+  <footer class="quay">
+    <div class="wrap">
+      <div class="signature">
+        <div class="wordmark"><img class="boat" data-reaction="Make the tugboat puff steam" src="./portage.svg" alt="">Port<span>age</span></div>
+        <span>Open Agentic Web Profile 0.2</span>
+      </div>
+      <img data-reaction="Make the whale splash" class="whale" src="./whale.svg" width="280" height="164" alt="">
+      <nav class="quay-links" aria-label="Project resources">
+        <a href="./agent-manifest.json" target="_blank" rel="noopener">
+          <svg aria-hidden="true"><use href="#code"/></svg>Manifest
+        </a>
+        <a href="./contracts/portage-contract.v1.json" target="_blank" rel="noopener">
+          <svg aria-hidden="true"><use href="#ticket"/></svg>Contract
+        </a>
+        <a href="https://github.com/GautamBytes/portage" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21v-3c-5 1-4-3-6-3m14 6v-4q0-1.5-1-2c3 0 6-1 6-6q0-2-1.5-3.5Q20 4 19 2q-2 0-4 1a13 13 0 0 0-6 0Q7 2 5 2q-1 2-.5 3.5Q3 7 3 9q0 6 6 6-1 1-1 2v4"/></svg>GitHub
+        </a>
+      </nav>
+      <a href="#top" class="to-top" aria-label="Back to top" title="Back to top">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+      </a>
+    </div>
+  </footer>
+
+  <dialog id="verify-dialog" aria-labelledby="verify-title">
+    <form method="dialog"><button class="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button></form>
+    <div class="captain-banner"><img class="captain" data-reaction="Make the captain squawk" src="./captain.svg" alt=""></div>
+    <h2 id="verify-title">Verify after import</h2>
+    <p>Connect a destination and approve the import first. Then select Verify to open the destination. Finish the review tasks and check that the release moves to <strong>Ready</strong>.</p>
+    <button class="btn primary" id="verify-compare">Compare destinations<svg><use href="#arrow"/></svg></button>
+  </dialog>
+  <dialog id="guide-dialog" aria-labelledby="guide-title">
+    <form method="dialog"><button class="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button></form>
+    <img class="guide-art" src="./harbor.svg" alt="">
+    <h2 id="guide-title">How Portage works</h2>
+    <ol class="guide-list">
+      <li><strong>Choose a board and rule</strong>Use the sample or upload a Trello JSON export with a Ready list and a card with a checklist. Portage uses the first card with review tasks and its first linked blocker.</li>
+      <li><strong>Compare before you approve</strong>FlatBoard Lite can copy cards but can’t run the rule. Add a YouTrack peer by URL. Connecting shares the board structure, including list names, and your rule. Approval sends the board and creates an isolated project.</li>
+      <li><strong>Verify the workflow</strong>Open the destination and close this tab. Complete the review tasks and any required blocker. Only the destination workflow can move the release to Ready.</li>
+    </ol>
+  </dialog>
+  <dialog id="schema-preview-box" aria-labelledby="schema-title">
+    <form method="dialog"><button class="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button></form>
+    <h2 id="schema-title">Shared schema</h2>
+    <p>Comparison shares list names, counts and the rule. Card titles, descriptions and checklist text stay in this browser until you approve.</p>
+    <pre id="schema-preview"></pre>
+  </dialog>
+  <dialog id="consent-dialog" aria-labelledby="consent-title">
+    <img class="guide-art" src="./bearing.svg" alt="">
+    <h2 id="consent-title">Allow this connection?</h2>
+    <code id="consent-origin"></code>
+    <p>Portage will fetch this destination’s manifest and send your board structure, list names and rule requirements.</p>
+    <p>Card content stays local. You’ll approve the import separately.</p>
     <div class="dialog-actions">
-      <button type="button" class="btn secondary" id="consent-cancel">Cancel</button>
-      <button type="button" class="btn primary" id="consent-allow">Allow &amp; Negotiate</button>
+      <button class="btn secondary" id="consent-cancel">Cancel</button>
+      <button class="btn primary" id="consent-allow">Allow connection<svg><use href="#arrow"/></svg></button>
     </div>
   </dialog>
-
+  <script defer src="./crew.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

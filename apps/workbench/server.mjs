@@ -9,6 +9,8 @@ const rootDir = path.resolve(__dirname, '../..');
 const publicDir = path.join(__dirname, 'public');
 
 const MIME_TYPES = {
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -29,6 +31,7 @@ function serveFile(res, filePath) {
 
 export function createWorkbenchServer({
   port = Number(process.env.PORTAGE_PORT || 4100),
+  localDemoManifest,
   rejectorOrigin = process.env.FLATBOARD_ORIGIN || 'http://127.0.0.1:4101'
 } = {}) {
   const routerRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
@@ -61,6 +64,7 @@ export function createWorkbenchServer({
       sendJson(res, 200, {
         origin,
         rejectorOrigin,
+        localDemoManifest,
         routerMode: process.env.PORTAGE_LLM_API_KEY ? 'scoped_server_llm' : 'deterministic_no_key_default',
         privacyDefault: 'schema_only_no_board_text'
       });

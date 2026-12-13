@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 210" fill="none" stroke="#111d46" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      svg.playing .crab-scoot {
+        transform-origin: 146px 175px;
+        animation: crab-scoot 1.22s cubic-bezier(.32,0,.18,1);
+      }
+      svg.playing .crab-sign {
+        transform-origin: 224px 114px;
+        animation: crab-wag 1.22s cubic-bezier(.35,0,.23,1);
+      }
+      svg.playing .crab-claw {
+        transform-origin: 49px 96px;
+        animation: crab-claw .38s cubic-bezier(.27,0,.32,1) 3;
+      }
+      svg.playing .crab-pupils { animation: crab-glance 1.22s cubic-bezier(.22,.86,.31,1); }
+      @keyframes crab-scoot {
+        0%,100% { transform: none; }
+        9% { transform: scale(1,.93); }
+        21%,66% { transform: translate(-10px,-2px) scale(.96,1); }
+        31%,55%,76% { transform: translateY(4px) scale(1,.95); }
+        43%,86% { transform: translate(13px,-3px) scale(.96,1); }
+      }
+      @keyframes crab-wag {
+        0%,100% { transform: none; }
+        10%,43%,86% { transform: rotate(-23deg); }
+        21%,66% { transform: rotate(9deg); }
+      }
+      @keyframes crab-claw {
+        0%,100% { transform: none; }
+        50% { transform: rotate(28deg); }
+      }
+      @keyframes crab-glance {
+        0%,100% { transform: none; }
+        5%,23%,53%,68% { transform: translate(-4px,-3px); }
+        30%,45%,76%,91% { transform: translate(4px,-3px); }
+      }
+    }
+  </style>
+  <defs>
+    <path id="spark" d="M0-14Q2-2 11 0Q2 2 0 14Q-2 2-11 0Q-2-2 0-14Z" fill="#ffde42" stroke-width="3.3"/>
+    <g id="eye">
+      <ellipse cy="-1" rx="9" ry="12" fill="#111d46" stroke="none"/>
+      <circle cx="-2.5" cy="-5" r="3.2" fill="white" stroke="none"/>
+    </g>
+  </defs>
+  <ellipse cx="149" cy="191" rx="128" ry="12" fill="#404b9a" stroke="none" opacity=".18"/>
+  <path d="M26 176Q46 156 90 165L202 158Q245 159 269 174C319 203 55 203 21 185Q13 181 26 176Z" fill="#ffd061" stroke-width="4"/>
+  <path d="M39 175Q77 158 133 165T241 168Q293 181 197 185T39 175Z" fill="#ffedab" stroke="none"/>
+  <path d="M38 181h3m70 4h3m14-2h1m74 4h5m-49 2h3m97-8h2" stroke="#dc9132" stroke-width="3"/>
+  <use href="#spark" x="68" y="34"/>
+  <use href="#spark" x="276" y="125"/>
+  <path d="M10 125h13m-6-6v12M155 23l6-14m14 19 10-10m-48 1-1-11" stroke="#5364ef" stroke-width="4.5"/>
+  <g class="crab-scoot">
+    <g fill="#ff5641">
+      <path d="M83 131Q37 115 36 159Q44 141 82 157Z"/>
+      <path d="M88 140Q53 132 53 176Q65 157 97 160Z"/>
+      <path d="M106 149Q79 145 83 181Q94 162 116 163Z"/>
+      <path d="M172 131Q221 106 226 149Q211 135 171 153Z"/>
+      <path d="M167 139Q213 119 210 164Q198 149 165 156Z"/>
+      <path d="M153 149Q183 134 180 175Q164 159 150 161Z"/>
+      <path d="M82 110Q63 116 50 91L32 97Q46 135 87 129Z"/>
+      <path d="M167 109Q194 126 216 104L227 116Q200 144 164 127Z"/>
+      <g class="crab-claw">
+        <path d="M58 100Q89 81 51 57L46 78 30 48Q2 61 19 92Q35 111 58 100Z"/>
+        <path d="M24 66q-6 10 0 18" stroke="#ffa28b" stroke-width="6"/>
+        <path d="M28 92q10 9 24 5" stroke="#e63239" stroke-width="6"/>
+      </g>
+    </g>
+    <g transform="rotate(-5 128 111)">
+      <path fill="#ff734d" d="M57 117Q58 83 82 78 71 35 107 42 124 46 121 70H134Q131 36 161 42 185 48 174 78 199 87 199 118C199 177 55 186 57 117Z"/>
+      <path d="M61 121Q84 160 144 152T195 112Q206 160 131 163T61 121Z" fill="#f54942" stroke="none"/>
+      <path d="M111 157C133 162 173 152 175 142 155 139 113 141 94 151Z" fill="#ffaf67" stroke="none"/>
+      <path d="M57 117Q58 83 82 78 71 35 107 42 124 46 121 70H134Q131 36 161 42 185 48 174 78 199 87 199 118C199 177 55 186 57 117Z"/>
+      <path d="M68 111q2-15 13-19" stroke="#ffb68f" stroke-width="6"/>
+      <ellipse cx="102" cy="74" rx="17.5" ry="23" fill="white" stroke-width="3.7"/>
+      <ellipse cx="154" cy="74" rx="17.5" ry="23" fill="white" stroke-width="3.7"/>
+      <g class="crab-pupils">
+        <use href="#eye" x="105" y="78"/>
+        <use href="#eye" x="151" y="78"/>
+      </g>
+      <path fill="#111d46" d="M108 110Q128 120 149 110 130 149 108 110Z" stroke-width="3.6"/>
+      <path d="M117 120Q129 115 140 120Q129 135 117 120Z" stroke="none" fill="#ff88ab"/>
+      <g fill="#ff9cab" stroke="none"><ellipse cx="90" cy="111" rx="13.5" ry="8.5"/><ellipse cx="167" cy="111" rx="13.5" ry="8.5"/></g>
+      <path d="m86 108-3 5m10-5-3 5m74-5-3 5m10-5-3 5" stroke="#ec3d6e" stroke-width="2.3"/>
+    </g>
+    <g class="crab-sign">
+      <g transform="translate(0 4) rotate(11 238 54)">
+        <rect x="232" y="72" width="12" height="77" rx="5" fill="#ffbd63"/>
+        <path fill="#fa3050" d="M218 8h40l26 26v40l-26 26h-40l-26-26V34Z"/>
+        <path d="M221 15h34l22 22v34l-22 22h-34l-22-22V37Z" stroke="white" stroke-width="3"/>
+        <path d="m222 38 32 32m0-32-32 32" stroke-width="11" stroke="white"/>
+      </g>
+    </g>
+    <path d="M205 98Q216 83 230 97L215 106 249 102Q257 123 238 132 207 142 198 118 194 105 205 98Z" fill="#ff5641"/>
+    <path d="M212 125q16 4 25-6" stroke="#ff9a7f" stroke-width="5"/>
+  </g>
+  <g transform="translate(8 1) rotate(14 231 169)" stroke-width="3.7">
+    <path d="M218 181Q193 165 209 157q-3-12 12-11 8-12 18-1 15-2 15 10 13 5 2 16l-17 10Z" fill="#a6a4ff"/>
+    <path d="m215 161 9 12m2-20 3 19m11-19-5 20m13-12-8 12" stroke="#5f5bc1" stroke-width="3.3"/>
+    <path d="M221 180Q228 167 239 180L235 184H225Z" fill="#d3cdff" stroke-width="3"/>
+  </g>
+</svg>

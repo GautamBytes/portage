@@ -25,6 +25,9 @@ const ytPeer = createYouTrackPeerServer({
 });
 const workbench = createWorkbenchServer({
   port: ports.workbench,
+  localDemoManifest: backendMode === 'LOCAL_SANDBOX_FIXTURE'
+    ? `http://127.0.0.1:${ports.youtrackPeer}/agent-manifest.json`
+    : undefined,
   rejectorOrigin: `http://127.0.0.1:${ports.rejector}`
 });
 

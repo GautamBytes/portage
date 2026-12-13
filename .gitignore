@@ -1,5 +1,6 @@
 node_modules/
 dist-pages/
+docs/media/*.mp4
 .env
 .env.*
 *.log

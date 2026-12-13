@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 210" stroke="#111d46" stroke-width="4.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      svg.playing .turtle-flipper {
+        transform-origin: 68px 127px;
+        animation: turtle-wave 1.2s cubic-bezier(.31,0,.26,1);
+      }
+      svg.playing .turtle-head {
+        transform-origin: 112px 124px;
+        animation: turtle-tilt 1.2s cubic-bezier(.23,.86,.33,1);
+      }
+      svg.playing .turtle-eye {
+        transform-origin: 135px 69px;
+        animation: turtle-blink 1.2s cubic-bezier(.17,.73,.39,1);
+      }
+      svg.playing .turtle-lid { animation: turtle-wink 1.2s linear; }
+      svg.playing .turtle-badge {
+        transform-origin: 183px 133px;
+        animation: turtle-pop 1.2s cubic-bezier(.25,.84,.32,1.25);
+      }
+      svg.playing .turtle-hearts { animation: turtle-love .85s .22s cubic-bezier(.16,.73,.21,1); }
+      @keyframes turtle-wave {
+        0%,100% { transform: none; }
+        13%,45%,77% { transform: translate(-5px,-6px) rotate(17deg); }
+        29%,61% { transform: translate(-1px,-6px) rotate(-12deg); }
+      }
+      @keyframes turtle-tilt {
+        0%,100% { transform: none; }
+        25%,61% { transform: rotate(7deg) translateY(-4px); }
+      }
+      @keyframes turtle-blink {
+        0%,22%,61%,100% { transform: none; opacity: 1; }
+        29%,53% { transform: scaleY(.1); opacity: 0; }
+      }
+      @keyframes turtle-wink {
+        0%,24%,57%,100% { opacity: 0; }
+        28%,53% { opacity: 1; }
+      }
+      @keyframes turtle-pop {
+        0%,14%,100% { transform: none; }
+        34% { transform: scale(1.17) rotate(-11deg); }
+        49% { transform: scale(.96) rotate(5deg); }
+        66% { transform: scale(1.1) rotate(-5deg); }
+      }
+      @keyframes turtle-love {
+        0% { opacity: 0; transform: translate(-11px,25px); }
+        19%,70% { opacity: 1; }
+        100% { opacity: 0; transform: translate(8px,-18px); }
+      }
+    }
+  </style>
+  <defs>
+    <path id="spark" d="M0-14Q2-2 11 0Q2 2 0 14Q-2 2-11 0Q-2-2 0-14Z" fill="#ffde42" stroke-width="3.3"/>
+    <g id="eye">
+      <ellipse rx="9.5" ry="14.3" fill="#111d46" stroke="none"/>
+      <circle cx="-2.9" cy="-5.6" r="3.7" fill="white" stroke="none"/>
+    </g>
+  </defs>
+  <ellipse cx="149" cy="191" rx="128" ry="12" fill="#404b9a" stroke="none" opacity=".18"/>
+  <path d="M26 176Q46 156 90 165L202 158Q245 159 269 174C319 203 55 203 21 185Q13 181 26 176Z" fill="#ffd061" stroke-width="4"/>
+  <path d="M39 175Q77 158 133 165T241 168Q293 181 197 185T39 175Z" fill="#ffedab" stroke="none"/>
+  <path d="M38 181h3m70 4h3m14-2h1m74 4h5m-49 2h3m97-8h2" stroke="#dc9132" stroke-width="3"/>
+  <use href="#spark" x="24" y="39"/>
+  <use href="#spark" x="178" y="22"/>
+  <use href="#spark" x="276" y="145"/>
+  <path d="M243 46l7-14m10 24 14-9m-4 24 16-1" stroke="#ff6199" stroke-width="5"/>
+  <path d="M272 92h12m-6-6v12" stroke="#4f80fa" stroke-width="4"/>
+  <path d="M157 168Q206 192 253 158 251 190 205 189Z" fill="#60d28d"/>
+  <path fill="#17b78e" d="M113 86Q198 10 238 108 247 130 243 158L128 176Z"/>
+  <path d="m155 66 19 20 36-5 6-8m-42 13-9 26 34 30 30-18-19-43m19 43 14 10" stroke-width="4"/>
+  <path d="M151 70Q187 43 212 74L176 78Z" fill="#52e7ab" stroke="none"/>
+  <path d="M215 88Q232 103 234 124L226 120Z" fill="#52e7ab" stroke="none"/>
+  <path d="M133 155Q211 172 240 150 255 143 256 157T215 180L144 179Z" fill="#ffdd4b"/>
+  <g class="turtle-flipper">
+    <path fill="#73efac" d="M69 140Q19 140 12 88C8 56 39 69 48 82L87 120Z"/>
+    <path d="M20 87q-2-10 5-11" stroke="#bcffd9" stroke-width="5"/>
+    <path d="M39 114q0-2 4-1m-12-8 1-1m-6-9 1-1" stroke="#2aba8e" stroke-width="5"/>
+  </g>
+  <path d="M73 160Q47 153 83 107L146 90Q204 149 186 168 172 190 111 179Z" fill="#ffe790"/>
+  <path d="M90 127Q116 144 149 131m-56 22q23 15 56 5" stroke="#edac42" stroke-width="4"/>
+  <path d="M96 147Q70 116 58 149 47 181 79 181 112 180 96 147Z" fill="#62eda4"/>
+  <path d="M68 168q13 6 24-2" stroke="#27bd90" stroke-width="6"/>
+  <g class="turtle-head">
+    <g transform="rotate(-7 106 79)">
+      <path d="M45 70Q49 13 107 13 157 12 168 65C181 94 158 129 107 129 57 129 31 101 45 70Z" fill="#66f1aa"/>
+      <path d="M42 80Q83 129 162 100C144 141 40 133 42 80Z" stroke="none" fill="#37cf93"/>
+      <path d="M45 70Q49 13 107 13 157 12 168 65C181 94 158 129 107 129 57 129 31 101 45 70Z"/>
+      <path d="M60 49Q67 31 88 26" stroke="#c8ffcf" stroke-width="7"/>
+      <g fill="#24c38c" stroke="none">
+        <ellipse cx="104" cy="33" rx="8" ry="5"/><ellipse cx="117" cy="42" rx="5" ry="3.5"/><ellipse cx="124" cy="31" rx="4" ry="3"/>
+      </g>
+      <use href="#eye" x="78" y="69"/>
+      <g class="turtle-eye">
+        <use href="#eye" x="135" y="69"/>
+      </g>
+      <path class="turtle-lid" d="M124 72q10-14 22 0" opacity="0" stroke-width="5.5"/>
+      <path fill="#111d46" d="M89 90Q106 96 124 90 120 110 106 110T89 90Z" stroke-width="3.5"/>
+      <path d="M94 100Q106 95 119 100 110 115 94 100Z" fill="#ff7a95" stroke="none"/>
+      <ellipse cx="66" cy="88" rx="13.5" ry="8.5" stroke="none" fill="#ff97b2"/>
+      <ellipse cx="147" cy="88" rx="13.5" ry="8.5" stroke="none" fill="#ff97b2"/>
+      <path d="m63 85-3 5m10-5-3 5m76-5-3 5m10-5-3 5" stroke="#e44278" stroke-width="2.3"/>
+    </g>
+  </g>
+  <g class="turtle-badge">
+    <circle cx="183" cy="133" r="48" fill="#09ce9f"/>
+    <path d="M141 136q5 36 42 40 35 0 42-35-16 24-42 24t-42-29Z" fill="#00ad90" stroke="none"/>
+    <path d="M145 124Q153 98 180 95" stroke="#86ffce" stroke-width="5.5"/>
+    <path d="m161 131 15 16 29-30" stroke="white" stroke-width="12"/>
+  </g>
+  <path fill="#66f1aa" d="M241 144Q251 121 233 112 212 102 212 136t29 8Z"/>
+  <path d="M222 138q9 16 17-7" stroke="#27bc8c" stroke-width="5"/>
+  <path d="M217 123q3-9 10-7" stroke="#bdffcf" stroke-width="4"/>
+  <g transform="translate(34 165) rotate(-12)" stroke-width="3.5">
+    <path d="M-8-7Q-5-25 2-24T10-8Q32-6 24 2L13 8Q22 30 10 26L0 17Q-20 34-17 20L-13 7Q-36-7-22-9Z" fill="#ff8291"/>
+    <path d="M-3 2h.1M6 3h.1M1-8h.1" stroke="#f54872" stroke-width="5"/>
+  </g>
+  <g class="turtle-hearts" fill="#ff568b" stroke-width="3" opacity="0">
+    <path d="M209 43c-25-12-14-33-1-20 11-18 30-3 1 20Z"/>
+    <path d="M235 61c-18-7-10-20-1-13 5-10 18-3 1 13Z"/>
+  </g>
+</svg>

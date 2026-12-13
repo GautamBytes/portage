@@ -4,13 +4,14 @@ Portage moves a project board and a user-declared workflow rule across independe
 
 ## Live public HTTPS links
 
-- **Portage Workbench (Origin 1):** https://gautambytes.github.io/portage/
+- **Portage Workbench (Origin 1, GitHub Pages):** https://gautambytes.github.io/portage/
 - **Portage Profile 0.2 Manifest:** https://gautambytes.github.io/portage/agent-manifest.json
-- **Pre-loaded Rejector Peer (Origin 2):** https://raw.githubusercontent.com/GautamBytes/portage/main/peers/flatboard-rejector/public/agent-manifest.json
-- **Separately Hosted YouTrack Peer Preview (Origin 3, paste on Screen 2):** https://gist.githubusercontent.com/GautamBytes/0c67cd23697e36bf677cf16e825f9f48/raw/agent-manifest.json
+- **Pre-loaded Rejector Peer (Origin 2, CORS `*`):** https://raw.githubusercontent.com/GautamBytes/portage/main/peers/flatboard-rejector/public/agent-manifest.json
+- **Live YouTrack Cloud Peer (Origin 3, paste on Screen 2):** https://portage-youtrack-peer.onrender.com/agent-manifest.json
+- **Static Profile 0.2 Preview Peer (optional Gist origin):** https://gist.githubusercontent.com/GautamBytes/0c67cd23697e36bf677cf16e825f9f48/raw/agent-manifest.json
 - **Public Adapter Contract:** https://gautambytes.github.io/portage/contracts/portage-contract.v1.json
 
-> **Live destination note:** The public GitHub Pages demo runs live cross-origin Profile 0.2 discovery, consent, FlatBoard refusal, and YouTrack workflow rule compilation in-browser (`STATIC_MANIFEST_ONLY` on the Gist peer). Live isolated YouTrack project commits and native transitions after Portage closes are verified end-to-end against official JetBrains YouTrack 2026.2 (`YOUTRACK_LIVE`) and ready for one-click public server deployment via `render.yaml` once connected to a free JetBrains YouTrack Cloud instance.
+> **Verified live Cloud proof:** Connecting `https://portage-youtrack-peer.onrender.com/agent-manifest.json` on Screen 2 provisions an isolated project on real hosted JetBrains YouTrack Cloud (`https://gautambytes-portage.youtrack.cloud`) using a least-privileged `Project Creator`-only token (global guest remains disabled), freezes Portage's import session to read-only (HTTP 403), and opens a signed-out bounded Screen 3 proof view where only YouTrack's native `Issue.onChange` workflow can move `Ship Checkout v2.4` to `Ready`.
 
 ## Architecture
 

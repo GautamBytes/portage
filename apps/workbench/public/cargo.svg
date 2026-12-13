@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 136" fill="none" stroke-linejoin="round">
+ <defs>
+  <g id="container">
+   <path d="m0 0 94-16 36 14-94 17Z" fill="currentColor"/>
+   <path d="m0 0 94-16 36 14-94 17Z" fill="#fff" opacity=".32"/>
+   <path d="M0 0v40l36 16V15Zm36 15 94-17v41L36 56Z" fill="currentColor"/>
+   <path d="M0 0v40l36 16V15Z" fill="#061b62" opacity=".38"/>
+   <path d="m3 6 30 12v33L3 38Zm15 6v32" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/>
+   <path d="M11 9v34m14-28v34" stroke="#00195e" stroke-opacity=".42" stroke-width="2.6"/>
+   <path d="M9 9v34m14-29v34" stroke="#fff" stroke-opacity=".65"/>
+   <g transform="matrix(1 -.18 0 1 36 15)">
+    <path d="M4 3H90V37H4Z" stroke="#0a245b" stroke-opacity=".4" stroke-width="1.6"/>
+    <path id="flutes" d="M9 4v32M16 4v32M23 4v32M30 4v32M37 4v32M44 4v32M51 4v32M58 4v32M65 4v32M72 4v32M79 4v32M86 4v32" stroke="#061d5a" stroke-opacity=".32" stroke-width="2.7"/>
+    <use href="#flutes" x="2" stroke="#fff" opacity=".25"/>
+    <rect x="65" y="7" width="17" height="7" fill="#fff" opacity=".95" rx="1"/>
+    <path d="M5 39h86M3 2h88" stroke="#fff" stroke-opacity=".54"/>
+   </g>
+  </g>
+ </defs>
+ <path d="m3 105 127 30 106-27-88-28Z" fill="#c0d7ff"/>
+ <use href="#container" color="#12bcaf" x="19" y="49"/>
+ <use href="#container" color="#3864ee" x="65" y="72"/>
+ <use href="#container" color="#ff804c" x="61" y="28"/>
+ <g stroke="#4376da" stroke-width="2.2" stroke-linecap="round">
+  <path d="M22 17v12m-6-6h12M207 28v17m-8-8h16m-7 45v10m-5-5h10"/>
+ </g>
+ <path d="m43 27 2-7m109-9 6-6" stroke="#87a9eb" stroke-linecap="round" stroke-width="3"/>
+</svg>

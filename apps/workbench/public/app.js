@@ -16,6 +16,8 @@ const runtime = new BrowserAgenticRuntime();
 const state = {
   config: null,
   board: null,
+  layout: 'list',
+  sample: null,
   ruleSpec: null,
   rejectorPeer: null,
   rejectorProposal: null,
@@ -26,6 +28,19 @@ const state = {
 };
 
 const el = {
+  changePeer: document.getElementById('change-peer'),
+  moreCards: document.getElementById('more-cards'),
+  listView: document.getElementById('list-view'),
+  laneControls: document.querySelector('.lane-controls'),
+  prevList: document.getElementById('previous-list'),
+  nextList: document.getElementById('next-list'),
+  boardView: document.getElementById('board-view'),
+  proofStep: document.getElementById('proof-step'),
+  verifyHelp: document.getElementById('verify-help'),
+  verifyDialog: document.getElementById('verify-dialog'),
+  sourceType: document.getElementById('source-type'),
+  resetSample: document.getElementById('reset-sample'),
+  localDemo: document.getElementById('use-local'),
   globalError: document.getElementById('global-error'),
   tab1: document.getElementById('tab-screen-1'),
   tab2: document.getElementById('tab-screen-2'),
@@ -79,6 +94,7 @@ function showError(msg) {
   }
   el.globalError.textContent = msg;
   el.globalError.classList.remove('hidden');
+  el.globalError.scrollIntoView({ block: 'nearest' });
 }
 
 function badgeClass(disposition) {
@@ -94,89 +110,232 @@ function switchScreen(num) {
   el.screen1.classList.toggle('hidden', !showFirst);
   el.screen2.classList.toggle('hidden', showFirst);
   el.tab1.classList.toggle('active', showFirst);
+  el.tab1.classList.toggle('completed', !showFirst);
   el.tab2.classList.toggle('active', !showFirst);
   el.tab1.setAttribute('aria-pressed', String(showFirst));
   el.tab2.setAttribute('aria-pressed', String(!showFirst));
+  showError('');
+  window.scrollTo(0, 0);
+  document.getElementById(showFirst ? 's1-heading' : 's2-heading').focus({ preventScroll: true });
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + name);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+
+function quantity(count, noun, plural = noun + 's') {
+  return count + ' ' + (count === 1 ? noun : plural);
+}
+
+function showAllCards(expanded) {
+  el.moreCards.setAttribute('aria-expanded', String(expanded));
+  el.moreCards.textContent = expanded ? 'Show only the rule target' : 'Show ' + quantity(state.board.cards.length - 1, 'other card');
+  el.sourceCards.classList.toggle('expanded', expanded);
+}
+
+function setBoard(board) {
+  const rule = buildUserRuleSpec(board);
+  const link = board.cards.find(card => card.id === rule.targetCardId).links.find(link => link.type === 'blocked_by');
+  state.board = board;
+  state.connectedPeer = null;
+  el.moreCards.hidden = board.cards.length < 2;
+  showAllCards(false);
+  el.blockerToggle.checked = Boolean(link);
+  el.blockerToggle.disabled = !link;
+  const isSample = board === state.sample;
+  el.boardTitle.textContent = isSample ? board.name.replace(' (Sanitized Trello Export)', '') : board.name;
+  el.boardStats.textContent = `${quantity(board.cards.length, 'card')} · ${quantity(board.lists.length, 'list')}`;
+  el.sourceType.classList.toggle('hidden', !isSample);
+  el.resetSample.classList.toggle('hidden', isSample);
+  el.tab2.disabled = el.toScreen2.disabled = el.verifyHelp.disabled = false;
+  showError('');
+  recomputeRule();
+  renderCards();
 }
 
 function recomputeRule() {
-  state.ruleSpec = buildUserRuleSpec(state.board, {
-    requireLinkedBlockerClosed: el.blockerToggle.checked
-  });
-  renderScreen1();
+  const { board } = state;
+  state.ruleSpec = buildUserRuleSpec(board, { requireLinkedBlockerClosed: el.blockerToggle.checked });
+  const target = board.cards.find(c => c.id === state.ruleSpec.targetCardId);
+  const link = target.links.find(l => l.type === 'blocked_by');
+  const blocker = link && board.cards.find(c => c.id === link.targetCardId);
+  const schema = toSchemaMetadata(board, state.ruleSpec);
+  const count = schema.targetCardShape.reviewItemCount;
+  document.getElementById('task-condition').textContent = count === 1
+    ? 'The review task is complete'
+    : count === 2 ? 'Both review tasks are complete' : `All ${count} review tasks are complete`;
+  el.ruleTargetCard.textContent = target.name;
+  document.getElementById('blocker-join').textContent = el.blockerToggle.checked ? 'And' : 'Optional';
+  el.blockerSubtext.textContent = !blocker ? 'No blocker linked to this card'
+    : el.blockerToggle.checked ? blocker.name : 'Ignored by this rule';
+  el.schemaPreview.textContent = JSON.stringify(schema, null, 2);
+  state.rejectorProposal = null;
+  resetProposal();
 }
 
-function renderScreen1() {
+function renderCards() {
   const { board, ruleSpec } = state;
-  el.boardTitle.textContent = board.name;
-  el.boardStats.textContent = `${board.cards.length} cards · ${board.lists.length} lists`;
-
-  const cardById = new Map(board.cards.map((c) => [c.id, c]));
-  el.sourceCards.innerHTML = '';
-
-  for (const card of board.cards) {
-    const isTarget = card.id === ruleSpec.targetCardId;
-    const isBlocker = card.id === ruleSpec.blockerCardId;
-    const div = document.createElement('div');
-    div.className = `source-card${isTarget || isBlocker ? ' highlight' : ''}`;
-
-    const top = document.createElement('div');
-    top.className = 'card-top';
-    const name = document.createElement('span');
-    name.className = 'card-name';
-    name.textContent = card.name;
-    const listPill = document.createElement('span');
-    listPill.className = 'pill neutral';
-    listPill.textContent = card.listName;
-    top.append(name, listPill);
-    div.appendChild(top);
-
-    if (card.labels.length > 0) {
-      const meta = document.createElement('div');
-      meta.className = 'card-meta';
-      meta.textContent = `Labels: ${card.labels.join(', ')}`;
-      div.appendChild(meta);
-    }
-
-    for (const cl of card.checklists) {
-      const ul = document.createElement('ul');
-      ul.className = 'checklist-preview';
-      for (const item of cl.items) {
-        const li = document.createElement('li');
-        li.textContent = `${item.complete ? '[x]' : '[ ]'} ${item.name}`;
-        ul.appendChild(li);
-      }
-      div.appendChild(ul);
-    }
-
-    for (const link of card.links) {
-      const target = cardById.get(link.targetCardId);
-      const chip = document.createElement('span');
-      chip.className = 'link-chip';
-      chip.textContent = `Linked blocker: ${target ? target.name : link.targetCardId} (${target ? target.listName : 'open'})`;
-      div.appendChild(chip);
-    }
-
-    el.sourceCards.appendChild(div);
+  const cards = new Map(board.cards.map(c => [c.id, c]));
+  el.sourceCards.replaceChildren();
+  const grouped = state.layout === 'board';
+  el.sourceCards.classList.toggle('grouped', grouped);
+  if (!grouped) {
+    el.laneControls.hidden = true;
+    for (const card of board.cards) el.sourceCards.append(renderCard(card, cards, ruleSpec.targetCardId));
+    return;
   }
 
-  const targetCard = cardById.get(ruleSpec.targetCardId);
-  const blockerLink = targetCard?.links.find((l) => l.type === 'blocked_by');
-  const blockerCard = blockerLink ? cardById.get(blockerLink.targetCardId) : null;
-
-  el.ruleTargetCard.textContent = targetCard ? `${targetCard.name} (currently ${targetCard.listName})` : '';
-  el.blockerSubtext.textContent = blockerCard
-    ? `Card "${blockerCard.name}" must reach Done before "${targetCard.name}" moves to Ready.`
-    : 'No linked blocker present on target card.';
-  el.blockerToggle.disabled = !blockerCard;
-
-  const schemaMeta = toSchemaMetadata(board, ruleSpec);
-  el.schemaPreview.textContent = JSON.stringify(schemaMeta, null, 2);
+  const lanes = element('div', 'lanes');
+  lanes.setAttribute('aria-label', 'Trello lists');
+  lanes.setAttribute('role', 'region');
+  lanes.tabIndex = 0;
+  const groups = new Map(board.lists.map(list => [list.id, { name: list.name, cards: [] }]));
+  for (const card of board.cards) {
+    if (!groups.has(card.listId)) groups.set(card.listId, { name: card.listName, cards: [] });
+    groups.get(card.listId).cards.push(card);
+  }
+  for (const group of groups.values()) {
+    const stack = element('section', 'lane');
+    const title = element('h3', 'lane-name', group.name);
+    title.append(element('span', '', group.cards.length));
+    stack.append(title);
+    if (!group.cards.length) stack.append(element('div', 'empty-lane', 'No cards'));
+    for (const card of group.cards) stack.append(renderCard(card, cards, ruleSpec.targetCardId));
+    lanes.append(stack);
+  }
+  el.sourceCards.append(lanes);
+  lanes.addEventListener('scroll', updateLaneControls);
+  centerLane(lanes.querySelector('.target').closest('.lane'));
+  updateLaneControls();
 }
 
-function renderDispositionList(container, items) {
-  container.innerHTML = '';
-  for (const item of items) {
+function centerLane(lane) {
+  const view = lane.parentElement;
+  view.scrollLeft = lane.offsetLeft - (view.clientWidth - lane.offsetWidth) / 2;
+}
+
+function updateLaneControls() {
+  if (state.layout !== 'board') return;
+  const { clientWidth, scrollLeft, scrollWidth } = el.sourceCards.firstElementChild;
+  el.laneControls.hidden = scrollWidth <= clientWidth + 1;
+  el.prevList.disabled = scrollLeft < 1;
+  el.nextList.disabled = scrollLeft + clientWidth >= scrollWidth - 1;
+}
+
+function moveList(direction) {
+  const view = el.sourceCards.firstElementChild;
+  const center = view.scrollLeft + view.clientWidth / 2;
+  const lanes = [...view.children];
+  if (direction < 0) lanes.reverse();
+  const next = lanes.find(lane => (lane.offsetLeft + lane.offsetWidth / 2 - center) * direction > 2);
+  if (next) centerLane(next);
+}
+
+el.prevList.addEventListener('click', () => moveList(-1));
+el.nextList.addEventListener('click', () => moveList(1));
+new ResizeObserver(updateLaneControls).observe(el.sourceCards);
+
+function renderCard(card, cards, targetId) {
+  const target = card.id === targetId;
+  const row = element('details', 'source-card' + (target ? ' target' : ''));
+  row.open = target;
+  const summary = element('summary', 'card-top');
+  const title = element('div', 'card-description');
+  const name = element('div', 'card-name', card.name);
+  if (target) {
+    const label = element('span', 'target-label');
+    label.append(icon('flag'), 'Rule target');
+    title.append(label);
+  }
+  const meta = element('div', 'labels');
+  if (card.idShort) meta.append(element('span', 'card-id', '#' + card.idShort));
+  for (const label of card.labels) {
+    const tag = element('span', 'tag', label);
+    tag.dataset.label = label.toLowerCase();
+    meta.append(tag);
+  }
+  title.append(name, meta);
+  const status = element('span', 'status', card.listName);
+  status.dataset.state = card.listName.toLowerCase();
+  if (!target) {
+    const isBlocker = cards.get(targetId).links.some(link => link.targetCardId === card.id);
+    const type = isBlocker ? 'chain' : card.listName.toLowerCase() === 'done' ? 'verified' : 'ticket';
+    const marker = element('span', 'card-marker ' + type);
+    marker.append(icon(type));
+    summary.append(marker);
+  }
+  summary.append(title, status, icon('down'));
+  const body = element('div', 'card-body');
+  if (card.desc && !target) body.append(element('p', 'desc', card.desc));
+  for (const cl of card.checklists) {
+    for (const item of cl.items) {
+      const line = element('div', 'task' + (item.complete ? ' complete' : ''));
+      const marker = element('span', 'task-mark');
+      if (item.complete) marker.append(icon('check'));
+      line.append(marker, element('span', 'sr-only', item.complete ? 'Complete' : 'Incomplete'), item.name);
+      body.append(line);
+    }
+  }
+  for (const link of card.links) {
+    const other = cards.get(link.targetCardId);
+    const chip = element('div', 'linked');
+    const blocker = element('span', '', 'Blocked by ');
+    blocker.append(element('strong', '', other?.name ?? link.targetCardId));
+    chip.append(icon('chain'), blocker);
+    body.append(chip);
+  }
+  if (!body.childElementCount) body.append(element('p', 'desc', 'No description, tasks or links.'));
+  row.append(summary, body);
+  return row;
+}
+
+function setLayout(layout) {
+  if (state.layout === layout || !state.board) return;
+  state.layout = layout;
+  el.boardView.setAttribute('aria-pressed', String(layout === 'board'));
+  el.listView.setAttribute('aria-pressed', String(layout === 'list'));
+  renderCards();
+}
+
+el.boardView.addEventListener('click', () => setLayout('board'));
+el.listView.addEventListener('click', () => setLayout('list'));
+
+function renderDispositionList(container, proposal) {
+  const labels = {
+    cards_and_lists: 'Cards, lists and labels',
+    checklists: 'Review tasks',
+    linked_blocker: 'Linked blocker',
+    user_rule: 'Automatic move to Ready'
+  };
+  const flatBoard = proposal.destinationId === 'flatboard-lite';
+  const youTrack = proposal.destinationId === 'youtrack-native-peer' && proposal.canApproveCommit;
+  const details = flatBoard ? {
+    checklists: 'Checklist items become plain text. Checking them off can’t trigger a rule.',
+    linked_blocker: 'The link still opens the card, but FlatBoard can’t tell when it closes.',
+    user_rule: 'Someone would need to move the release card by hand.'
+  } : youTrack ? {
+    checklists: 'Each item becomes a subtask. YouTrack checks the rule when a subtask changes.',
+    linked_blocker: state.ruleSpec.requireLinkedBlockerClosed
+      ? 'A native dependency holds the release until the blocker closes.'
+      : 'The dependency stays linked without holding up the release.',
+    user_rule: 'A native Issue.onChange workflow runs even after you close Portage.'
+  } : {};
+  const symbols = { cards_and_lists: 'stack', checklists: 'tasks', linked_blocker: 'chain', user_rule: 'bolt' };
+  container.replaceChildren();
+  for (const item of proposal.items) {
     const row = document.createElement('div');
     row.className = 'disp-row';
 
@@ -184,213 +343,256 @@ function renderDispositionList(container, items) {
     head.className = 'disp-head';
     const label = document.createElement('span');
     label.className = 'disp-label';
-    label.textContent = item.label;
+    label.textContent = (flatBoard || youTrack) && Object.hasOwn(labels, item.aspect)
+      ? labels[item.aspect] : item.label;
     const badge = document.createElement('span');
     badge.className = badgeClass(item.disposition);
     badge.textContent = item.disposition;
+    const symbol = element('span', 'aspect');
+    symbol.append(icon(Object.hasOwn(symbols, item.aspect) ? symbols[item.aspect] : 'ticket'));
+    badge.prepend(icon({ preserved: 'check', translated: 'comp', blocked: 'close' }[badge.classList[1]] || 'ticket'));
     head.append(label, badge);
 
     const detail = document.createElement('div');
     detail.className = 'disp-detail';
-    detail.textContent = item.detail;
+    detail.textContent = Object.hasOwn(details, item.aspect) ? details[item.aspect] : item.detail;
 
-    row.append(head, detail);
+    row.append(symbol, head, detail);
     container.appendChild(row);
   }
 }
 
-async function refreshScreen2() {
-  showError('');
-  el.activeRuleBanner.textContent = `Active rule: ${state.ruleSpec.summary}`;
-
-  try {
-    if (!state.rejectorPeer) {
-      const rejOrigin = new URL(state.config.rejectorOrigin).origin;
-      runtime.grantOriginConsent(rejOrigin);
-      state.rejectorPeer = await runtime.loadPeer(state.config.rejectorOrigin);
-    }
-    const { proposal } = await runtime.negotiateWithPeer(state.rejectorPeer, state.board, state.ruleSpec);
-    state.rejectorProposal = proposal;
-    el.rejectorName.textContent = proposal.destinationName;
-    el.rejectorOrigin.textContent = `${state.rejectorPeer.origin} · Profile 0.2`;
-    el.rejectorConsequence.textContent = proposal.consequence;
-    renderDispositionList(el.rejectorItems, proposal.items);
-
-    if (state.connectedPeer) {
-      await negotiateConnectedPeer(state.connectedPeer);
-    }
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
-async function negotiateConnectedPeer(peer) {
-  const { proposal } = await runtime.negotiateWithPeer(peer, state.board, state.ruleSpec);
-  state.connectedProposal = proposal;
+function resetProposal() {
+  state.connectedProposal = null;
   state.commitReceipt = null;
   el.commitReceipt.classList.add('hidden');
   el.freezeCheckResult.textContent = '';
+  el.proofStep.removeAttribute('href');
+  el.proofStep.hidden = true;
+  el.verifyHelp.hidden = false;
+  el.connectedContent.classList.add('hidden');
+  el.connectedEmpty.classList.remove('hidden');
+  el.connectedName.textContent = 'Connect a destination';
+  el.connectedOrigin.textContent = 'Profile 0.2 peer';
+  el.connectedStatusBadge.className = 'decision neutral';
+  el.connectedStatusBadge.textContent = 'Not connected';
+  el.connectedConsequence.className = 'outcome';
+  el.approveCommitBtn.disabled = true;
+  el.approveCommitBtn.textContent = 'Approve import';
+  el.connectForm.classList.remove('hidden');
+  el.changePeer.classList.add('hidden');
+  el.connectedName.closest('.peer-panel').removeAttribute('data-result');
+}
 
-  el.connectedName.textContent = proposal.destinationName;
-  el.connectedOrigin.textContent = `${peer.origin} · Profile 0.2 · Added by URL at runtime`;
-  el.connectedStatusBadge.className = proposal.canApproveCommit
-    ? 'badge preserved'
-    : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
-      ? 'badge translated'
-      : 'badge blocked';
-  el.connectedStatusBadge.textContent = proposal.canApproveCommit
-    ? 'Rule Supported'
-    : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
-      ? 'Proposal Verified (No Live Server)'
-      : 'Blocked';
+async function refreshScreen2() {
+  switchScreen(2);
+  el.activeRuleBanner.textContent = state.ruleSpec.requireLinkedBlockerClosed
+    ? 'Move the release to Ready after all review tasks are complete and the linked blocker is closed.'
+    : 'Move the release to Ready when all review tasks are complete. The blocker is optional.';
+  if (state.commitReceipt) return;
+  const rule = state.ruleSpec;
+  if (!state.rejectorProposal) {
+    el.rejectorItems.replaceChildren();
+    el.rejectorConsequence.textContent = 'Checking compatibility…';
+    try {
+      if (!state.rejectorPeer) {
+        runtime.grantOriginConsent(new URL(state.config.rejectorOrigin).origin);
+        state.rejectorPeer = await runtime.loadPeer(state.config.rejectorOrigin);
+      }
+      if (rule !== state.ruleSpec) return;
+      const { proposal } = await runtime.negotiateWithPeer(state.rejectorPeer, state.board, rule);
+      if (rule !== state.ruleSpec) return;
+      state.rejectorProposal = proposal;
+      el.rejectorName.textContent = proposal.destinationName;
+      el.rejectorOrigin.textContent = state.rejectorPeer.origin;
+      el.rejectorConsequence.textContent = proposal.destinationId === 'flatboard-lite'
+        ? 'FlatBoard can copy the cards, but it can’t move the release to Ready automatically.'
+        : proposal.consequence;
+      renderDispositionList(el.rejectorItems, proposal);
+    } catch (err) {
+      if (rule !== state.ruleSpec) return;
+      el.rejectorConsequence.textContent = 'Could not check this destination. Approval is unavailable.';
+      showError(err.message);
+    }
+  }
+  if (!el.screen2.classList.contains('hidden') && state.connectedPeer && !state.connectedProposal && !el.connectPeerBtn.disabled) {
+    await connectPeerUrl(state.connectedPeer.manifestUrl);
+  }
+}
 
-  el.backendModeNote.textContent =
-    proposal.backendMode === 'LOCAL_SANDBOX_FIXTURE'
-      ? 'Backend mode: LOCAL_SANDBOX_FIXTURE (separate destination server running the compiled YouTrack Issue.onChange JS rule via VM; live JetBrains YouTrack credentials pending).'
-      : proposal.backendMode === 'STATIC_MANIFEST_ONLY'
-        ? 'Backend mode: STATIC_MANIFEST_ONLY (cross-origin Profile 0.2 negotiation and native rule preview ran live in-browser; attach a deployed peers/youtrack-peer HTTPS URL backed by YouTrack Cloud for live isolated writes).'
-        : 'Backend mode: YOUTRACK_LIVE (real isolated JetBrains YouTrack project provisioned via scoped server token; native workflow uploaded and attached via official youtrack-app CLI).';
-
-  el.connectedConsequence.textContent = proposal.consequence;
-  renderDispositionList(el.connectedItems, proposal.items);
-  el.compiledRuleCode.textContent = proposal.compiledArtifact?.ruleSourcePreview || 'No native rule artifact.';
-  el.approveCommitBtn.disabled = !proposal.canApproveCommit;
-
+function renderProposal(peer, proposal) {
+  const preview = proposal.backendMode === 'STATIC_MANIFEST_ONLY';
+  const supported = proposal.canApproveCommit;
+  el.connectForm.classList.add('hidden');
+  el.changePeer.classList.remove('hidden');
+  el.connectedName.textContent = proposal.destinationName === 'YouTrack Native Workflow Peer'
+    ? 'YouTrack' : proposal.destinationName;
+  el.connectedOrigin.textContent = peer.origin;
+  el.connectedStatusBadge.className = 'decision ' + (supported ? 'preserved' : preview ? 'translated' : 'blocked');
+  el.connectedStatusBadge.textContent = supported ? 'Compatible' : preview ? 'Preview only' : 'Blocked';
+  el.connectedStatusBadge.prepend(icon(supported ? 'verified' : preview ? 'code' : 'alert'));
+  el.connectedName.closest('.peer-panel').dataset.result = supported ? 'supported' : preview ? 'preview' : 'blocked';
+  el.backendModeNote.textContent = {
+    LOCAL_SANDBOX_FIXTURE: 'Local sandbox. Approval sends your board to a separate test workspace running the compiled rule. No live YouTrack project is created.',
+    STATIC_MANIFEST_ONLY: 'This manifest supports a preview only. Connect a running destination to import.',
+    YOUTRACK_LIVE: 'YouTrack Cloud. Approval sends board data to this peer and creates an isolated project with the workflow installed.'
+  }[proposal.backendMode] ?? (supported ? 'Approval sends your board to this destination.' : 'This destination cannot enforce the rule.');
+  el.connectedConsequence.textContent = supported && proposal.destinationId === 'youtrack-native-peer'
+    ? 'YouTrack can run this rule. Review items become subtasks' +
+      (state.ruleSpec.requireLinkedBlockerClosed ? ' and the blocker becomes a dependency.' : ' that control the move to Ready.')
+    : proposal.consequence;
+  el.connectedConsequence.classList.toggle('blocked-box', !supported && !preview);
+  renderDispositionList(el.connectedItems, proposal);
+  const artifact = proposal.compiledArtifact;
+  el.compiledRuleCode.textContent = artifact?.ruleSourcePreview
+    ? [artifact.ruleFilename, artifact.sha256, artifact.ruleSourcePreview].filter(Boolean).join('\n\n')
+    : '';
+  el.compiledRuleCode.parentElement.hidden = !el.compiledRuleCode.textContent;
+  el.approveCommitBtn.disabled = !supported;
+  el.approveCommitBtn.textContent = supported ? 'Approve import' : 'Approval unavailable';
   el.connectedEmpty.classList.add('hidden');
   el.connectedContent.classList.remove('hidden');
 }
 
+function setBusy(busy) {
+  el.backScreen1.disabled = el.tab1.disabled = el.tab2.disabled = el.verifyHelp.disabled = busy;
+  el.changePeer.disabled = el.connectPeerBtn.disabled = el.peerUrlInput.disabled = el.localDemo.disabled = busy;
+}
+
 async function connectPeerUrl(rawUrl) {
   showError('');
-  const prevBtnText = el.connectPeerBtn.textContent;
-  el.connectPeerBtn.disabled = true;
-  el.connectPeerBtn.textContent = 'Connecting...';
+  setBusy(true);
+  el.connectPeerBtn.textContent = 'Connecting…';
+  el.approveCommitBtn.disabled = true;
   try {
     const peer = await runtime.loadPeer(rawUrl);
+    const { proposal } = await runtime.negotiateWithPeer(peer, state.board, state.ruleSpec);
+    resetProposal();
     state.connectedPeer = peer;
-    await negotiateConnectedPeer(peer);
+    state.connectedProposal = proposal;
+    renderProposal(peer, proposal);
   } catch (err) {
     if (err instanceof ConsentRequiredError) {
       state.pendingPeerUrl = rawUrl;
       el.consentOrigin.textContent = err.origin;
       el.consentDialog.showModal();
-      return;
+    } else {
+      showError(err.message);
     }
-    showError(err.message);
   } finally {
-    el.connectPeerBtn.disabled = false;
-    el.connectPeerBtn.textContent = prevBtnText;
+    setBusy(false);
+    el.connectPeerBtn.textContent = 'Connect';
   }
 }
 
-el.consentCancel.addEventListener('click', () => {
-  state.pendingPeerUrl = null;
-  el.consentDialog.close();
-});
-
+el.consentCancel.addEventListener('click', () => el.consentDialog.close());
+el.consentDialog.addEventListener('close', () => { state.pendingPeerUrl = null; });
 el.consentAllow.addEventListener('click', async () => {
   const url = state.pendingPeerUrl;
-  const origin = el.consentOrigin.textContent;
   el.consentDialog.close();
   if (!url) return;
-  runtime.grantOriginConsent(origin);
+  runtime.grantOriginConsent(el.consentOrigin.textContent);
   await connectPeerUrl(url);
 });
 
-el.connectForm.addEventListener('submit', async (evt) => {
+el.connectForm.addEventListener('submit', (evt) => {
   evt.preventDefault();
-  await connectPeerUrl(el.peerUrlInput.value);
+  connectPeerUrl(el.peerUrlInput.value);
+});
+
+el.changePeer.addEventListener('click', () => {
+  state.connectedPeer = null;
+  resetProposal();
+  el.peerUrlInput.focus();
+  el.peerUrlInput.select();
+});
+
+el.localDemo.addEventListener('click', () => {
+  el.peerUrlInput.value = state.config.localDemoManifest;
+  el.peerUrlInput.focus();
 });
 
 el.approveCommitBtn.addEventListener('click', async () => {
+  const { connectedPeer, connectedProposal, board, ruleSpec } = state;
+  if (!connectedPeer || !connectedProposal?.canApproveCommit || state.commitReceipt) return;
   showError('');
-  if (!state.connectedPeer || !state.connectedProposal) return;
-  const prevLabel = el.approveCommitBtn.textContent;
+  setBusy(true);
   el.approveCommitBtn.disabled = true;
-  el.approveCommitBtn.textContent = 'Provisioning isolated workspace...';
+  el.approveCommitBtn.textContent = 'Creating isolated workspace…';
   try {
-    const receipt = await runtime.commitApprovedImport(
-      state.connectedPeer,
-      state.connectedProposal,
-      state.board,
-      state.ruleSpec
-    );
+    const receipt = await runtime.commitApprovedImport(connectedPeer, connectedProposal, board, ruleSpec);
     state.commitReceipt = receipt;
+    const counts = receipt.counts;
     el.receiptSummary.textContent =
-      `Provisioned isolated workspace ${receipt.workspaceId} (${receipt.counts.importedCards} cards, ${receipt.counts.translatedSubtasks} subtasks, ${receipt.counts.dependencyLinks} dependency link). Import session ${receipt.sessionId} is now frozen read-only.`;
-    el.openDestLink.href = receipt.workspaceUrl;
+      `${receipt.workspaceId} · ${quantity(counts.importedCards, 'card')} · ${quantity(counts.translatedSubtasks, 'subtask')} · ${quantity(counts.dependencyLinks, 'dependency', 'dependencies')}. You can close Portage after opening the verification page.`;
+    el.openDestLink.href = el.proofStep.href = receipt.workspaceUrl;
+    el.verifyHelp.hidden = true;
+    el.proofStep.hidden = false;
     el.openReadbackLink.href = receipt.readbackUrl;
     el.commitReceipt.classList.remove('hidden');
-    el.approveCommitBtn.textContent = 'Committed (Session Read-Only)';
+    el.changePeer.classList.add('hidden');
+    el.approveCommitBtn.textContent = 'Imported · Session read-only';
+    window.scrollTo(0, 0);
+    el.openDestLink.focus({ preventScroll: true });
   } catch (err) {
     el.approveCommitBtn.disabled = false;
-    el.approveCommitBtn.textContent = prevLabel;
+    el.approveCommitBtn.textContent = 'Approve import';
     showError(err.message);
+  } finally {
+    setBusy(false);
   }
 });
 
 el.testFreezeBtn.addEventListener('click', async () => {
-  if (!state.commitReceipt) return;
-  const result = await runtime.verifySessionFrozen(state.commitReceipt);
-  el.freezeCheckResult.textContent = result.rejectedWith403
-    ? `Verified: post-commit write returned HTTP 403 (${result.data.error || 'session frozen'}).`
-    : `Unexpected status HTTP ${result.status}.`;
+  el.testFreezeBtn.disabled = true;
+  try {
+    const result = await runtime.verifySessionFrozen(state.commitReceipt);
+    el.freezeCheckResult.textContent = result.rejectedWith403
+      ? 'Verified · HTTP 403 · Further writes rejected'
+      : `Unexpected response · HTTP ${result.status}`;
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    el.testFreezeBtn.disabled = false;
+  }
 });
 
-el.blockerToggle.addEventListener('change', () => {
-  recomputeRule();
+el.moreCards.addEventListener('click', () => showAllCards(el.moreCards.getAttribute('aria-expanded') !== 'true'));
+el.blockerToggle.addEventListener('change', recomputeRule);
+el.verifyHelp.addEventListener('click', () => el.verifyDialog.showModal());
+document.getElementById('verify-compare').addEventListener('click', () => {
+  el.verifyDialog.close();
+  if (!el.tab2.disabled) el.tab2.click();
 });
-
-el.toScreen2.addEventListener('click', async () => {
-  switchScreen(2);
-  await refreshScreen2();
-});
-
-el.tab2.addEventListener('click', async () => {
-  switchScreen(2);
-  await refreshScreen2();
-});
-
+el.toScreen2.addEventListener('click', refreshScreen2);
+el.tab2.addEventListener('click', refreshScreen2);
 el.tab1.addEventListener('click', () => switchScreen(1));
 el.backScreen1.addEventListener('click', () => switchScreen(1));
+el.resetSample.addEventListener('click', () => setBoard(state.sample));
+document.getElementById('show-guide').addEventListener('click', () => document.getElementById('guide-dialog').showModal());
+document.getElementById('show-schema').addEventListener('click', () => document.getElementById('schema-preview-box').showModal());
 
 el.trelloUpload.addEventListener('change', async (evt) => {
   const file = evt.target.files?.[0];
   if (!file) return;
   try {
-    const text = await file.text();
-    state.board = parseTrelloExport(JSON.parse(text));
-    recomputeRule();
-    showError('');
+    setBoard(parseTrelloExport(JSON.parse(await file.text())));
   } catch (err) {
-    showError(`Could not parse uploaded Trello JSON: ${err.message}`);
+    showError(`Could not load that Trello export. ${err.message}`);
+  } finally {
+    el.trelloUpload.value = '';
   }
 });
 
 async function boot() {
   try {
     await runtime.bootLocalNetwork();
-    try {
-      const cfgRes = await fetch('./api/config');
-      if (cfgRes.ok) {
-        state.config = await cfgRes.json();
-      }
-    } catch {
-      // Static HTTPS deployment has no Node /api/config endpoint.
-    }
-    if (!state.config) {
-      state.config = {
-        origin: window.location.origin,
-        rejectorOrigin: STATIC_PUBLIC_REJECTOR_URL,
-        routerMode: 'deterministic_in_browser_no_key',
-        privacyDefault: 'schema_only_no_board_text'
-      };
-    }
-
+    const config = await fetch('./api/config').catch(() => null);
+    state.config = config?.ok ? await config.json() : { rejectorOrigin: STATIC_PUBLIC_REJECTOR_URL };
+    el.localDemo.classList.toggle('hidden', !state.config.localDemoManifest);
     const fixtureRes = await fetch('./fixtures/trello-release-board.json');
-    const rawTrello = await fixtureRes.json();
-    state.board = parseTrelloExport(rawTrello);
-    recomputeRule();
+    state.sample = parseTrelloExport(await fixtureRes.json());
+    setBoard(state.sample);
   } catch (err) {
     showError(`Startup error: ${err.message}`);
   }
