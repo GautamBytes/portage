@@ -20,9 +20,10 @@ const REJECTOR_MANIFEST_URL =
   'https://raw.githubusercontent.com/GautamBytes/portage/main/peers/flatboard-rejector/public/agent-manifest.json';
 const PEER_URL = (process.env.PEER_URL || '').replace(/\/+$/, '');
 const REPEAT_RUNS = Number(process.env.REPEAT_RUNS || 3);
+const PREFLIGHT_ONLY = process.argv.includes('--preflight');
 
 if (!PEER_URL) {
-  console.error('Usage: PEER_URL=https://portage-youtrack-peer.onrender.com node scripts/verify-public-e2e.mjs');
+  console.error('Usage: PEER_URL=https://portage-youtrack-peer.onrender.com node scripts/verify-public-e2e.mjs [--preflight]');
   process.exit(1);
 }
 
@@ -102,6 +103,31 @@ async function main() {
     body: JSON.stringify({ name: 'ShouldFail', shortName: 'FAIL' })
   });
   assert.ok([401, 403].includes(adminProbe.status), `Anonymous admin create must be 401/403, got ${adminProbe.status}`);
+
+  const ytConfigRes = await fetch(`${ytBaseUrl}/api/config?fields=version,build`);
+  assert.equal(ytConfigRes.status, 200, `YouTrack /api/config returned HTTP ${ytConfigRes.status}`);
+  const ytConfig = await ytConfigRes.json();
+
+  if (PREFLIGHT_ONLY) {
+    console.log(
+      JSON.stringify(
+        {
+          status: 'PREFLIGHT_PASS',
+          writesPerformed: 0,
+          workbenchUrl: WORKBENCH_URL,
+          rejectorManifestUrl: REJECTOR_MANIFEST_URL,
+          peerUrl: PEER_URL,
+          peerHealth: health,
+          youtrackUrl: ytBaseUrl,
+          youtrackVersion: `${ytConfig.version}.${ytConfig.build}`,
+          anonymousAdminBlockedStatus: adminProbe.status
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
 
   // 2. Run repeated isolated live public commits + freeze 403 + anonymous native rule checks.
   const runs = [];
