@@ -2,6 +2,16 @@
 
 Portage moves a project board and a user-declared workflow rule across independently hosted Open Agentic Web (WWAW Profile 0.2) peers.
 
+## Live public HTTPS links
+
+- **Portage Workbench (Origin 1):** https://gautambytes.github.io/portage/
+- **Portage Profile 0.2 Manifest:** https://gautambytes.github.io/portage/agent-manifest.json
+- **Pre-loaded Rejector Peer (Origin 2):** https://raw.githubusercontent.com/GautamBytes/portage/main/peers/flatboard-rejector/public/agent-manifest.json
+- **Separately Hosted YouTrack Peer Preview (Origin 3, paste on Screen 2):** https://gist.githubusercontent.com/GautamBytes/0c67cd23697e36bf677cf16e825f9f48/raw/agent-manifest.json
+- **Public Adapter Contract:** https://gautambytes.github.io/portage/contracts/portage-contract.v1.json
+
+> **Live destination note:** The public GitHub Pages demo runs live cross-origin Profile 0.2 discovery, consent, FlatBoard refusal, and YouTrack workflow rule compilation in-browser (`STATIC_MANIFEST_ONLY` on the Gist peer). Live isolated YouTrack project commits and native transitions after Portage closes are verified end-to-end against official JetBrains YouTrack 2026.2 (`YOUTRACK_LIVE`) and ready for one-click public server deployment via `render.yaml` once connected to a free JetBrains YouTrack Cloud instance.
+
 ## Architecture
 
 - `packages/contract/` holds the domain model, Trello boundary parser, schema-only privacy filter, `ImportSession` read-only freeze state machine, Profile 0.2 validators, and `portage-contract.v1.json`.
@@ -12,19 +22,23 @@ Portage moves a project board and a user-declared workflow rule across independe
 - `apps/reference-destination/` is a visibly labelled `LOCAL_SANDBOX_FIXTURE` destination fallback used only when `YOUTRACK_URL` and `YOUTRACK_TOKEN` are unset.
 - `drivers/youtrack-live.mjs`, `scripts/setup-local-youtrack.mjs`, `scripts/spike-youtrack.mjs`, `scripts/verify-live-youtrack-e2e.mjs`, and `scripts/cleanup-youtrack-sandboxes.mjs` manage and verify the live JetBrains YouTrack 2026.2 backend.
 - `starter-adapter/` and `conformance/` package the public adapter contract, starter peer, and runnable conformance checks.
-- `deploy/` holds multi-origin deployment manifests and `docs/SUBMISSION_CHECKLIST.md` tracks final Devpost submission steps.
+- `render.yaml`, `deploy/`, `docs/DEMO_SCRIPT.md`, and `docs/SUBMISSION_CHECKLIST.md` provide one-click public hosting and demo assets.
 
-## Run locally
+## Run locally with real JetBrains YouTrack 2026.2
 
-1. Start all 4 local origins in fallback fixture mode (`LOCAL_SANDBOX_FIXTURE`):
-   ```bash
-   npm run dev
-   ```
-2. Or run against a live JetBrains YouTrack 2026.2 instance (`YOUTRACK_LIVE`):
-   ```bash
-   YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=<scoped-token> npm run dev
-   ```
-3. Open `http://127.0.0.1:4100`. On Screen 2, paste `http://127.0.0.1:4102/agent-manifest.json` to connect the separately hosted peer at runtime after cross-origin consent.
+```bash
+# 1. Start an isolated local YouTrack 2026.2 instance (headless, no wizard)
+docker run --rm -v /tmp/portage-yt/data:/opt/youtrack/data -v /tmp/portage-yt/conf:/opt/youtrack/conf -v /tmp/portage-yt/logs:/opt/youtrack/logs -v /tmp/portage-yt/backups:/opt/youtrack/backups jetbrains/youtrack:2026.2.19912 configure --base-url=http://127.0.0.1:8088 -J-Ddisable.configuration.wizard.on.clean.install=true
+docker run -d --name portage-youtrack -p 127.0.0.1:8088:8080 -v /tmp/portage-yt/data:/opt/youtrack/data -v /tmp/portage-yt/conf:/opt/youtrack/conf -v /tmp/portage-yt/logs:/opt/youtrack/logs -v /tmp/portage-yt/backups:/opt/youtrack/backups jetbrains/youtrack:2026.2.19912 run
+
+# 2. Provision non-admin scoped portage-adapter service account + guest read/update role
+npm run setup:youtrack
+
+# 3. Start Portage multi-origin stack in YOUTRACK_LIVE mode
+YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=$(cat /tmp/portage-service-token.txt) npm run dev
+```
+
+Open `http://127.0.0.1:4100`. On Screen 2, paste `http://127.0.0.1:4102/agent-manifest.json`.
 
 ## Verify
 
@@ -32,12 +46,11 @@ Portage moves a project board and a user-declared workflow rule across independe
 npm test
 npm run conformance
 node conformance/test-external-peer.mjs http://127.0.0.1:4102
-YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=<scoped-token> npm run spike:youtrack
-YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=<scoped-token> npm run verify:youtrack:e2e
+YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=$(cat /tmp/portage-service-token.txt) npm run spike:youtrack
+YOUTRACK_URL=http://127.0.0.1:8088 YOUTRACK_TOKEN=$(cat /tmp/portage-service-token.txt) npm run verify:youtrack:e2e
 ```
 
-## Remaining external items
+## Public live YouTrack deployment (2 manual steps requiring owner sign-in)
 
-- Independent outside-contributor verification of `starter-adapter/` has not run yet.
-- Three first-time human testers have not yet timed the public URL unassisted.
-- Public HTTPS deployment, public repository push, and the under-2-minute YouTube demo video remain pending explicit approval.
+1. Create a free JetBrains YouTrack Cloud instance (Free Forever, up to 10 users, full custom workflows and apps) and run `node scripts/setup-local-youtrack.mjs` against it to create the scoped non-admin `portage-adapter` token.
+2. Deploy `render.yaml` on Render (free tier web services) with server-only `YOUTRACK_URL` and `YOUTRACK_TOKEN` on `portage-youtrack-peer`. Paste `https://portage-youtrack-peer.onrender.com/agent-manifest.json` into Portage Screen 2.
