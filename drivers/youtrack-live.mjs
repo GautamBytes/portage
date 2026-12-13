@@ -102,12 +102,22 @@ export class YouTrackLiveDriver {
   }
 
   async runCli(args) {
-    const { stdout, stderr } = await execFileAsync(
-      this.youtrackAppBin,
-      [...args, '--host', this.baseUrl, '--token', this.token],
-      { timeout: 30000 }
-    );
-    return { stdout: stdout.trim(), stderr: stderr.trim() };
+    try {
+      const { stdout, stderr } = await execFileAsync(this.youtrackAppBin, args, {
+        timeout: 30000,
+        env: {
+          ...process.env,
+          YOUTRACK_HOST: this.baseUrl,
+          YOUTRACK_TOKEN: this.token
+        }
+      });
+      return { stdout: stdout.trim(), stderr: stderr.trim() };
+    } catch (err) {
+      const safeDetail = String(err.stderr || err.message || 'youtrack-app CLI error')
+        .split(this.token)
+        .join('[REDACTED]');
+      throw new Error(`youtrack-app ${args.slice(0, 2).join(' ')} failed: ${safeDetail}`);
+    }
   }
 
   async verifyConnectivity() {
@@ -144,12 +154,12 @@ export class YouTrackLiveDriver {
       throw new Error('Could not locate global State custom field in YouTrack.');
     }
 
-    const bundleName = 'Portage Release States';
+    const sharedBundleName = 'Portage Release States';
     const existingBundles = await this.request(
       '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)'
     );
     let stateBundle = Array.isArray(existingBundles.data)
-      ? existingBundles.data.find((b) => b.name === bundleName)
+      ? existingBundles.data.find((b) => b.name === sharedBundleName)
       : null;
 
     if (!stateBundle) {
@@ -159,13 +169,22 @@ export class YouTrackLiveDriver {
         ordinal: idx,
         $type: 'StateBundleElement'
       }));
-      const bundleRes = await this.request(
+      let bundleRes = await this.request(
         '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)',
         {
           method: 'POST',
-          body: JSON.stringify({ name: bundleName, values })
+          body: JSON.stringify({ name: sharedBundleName, values })
         }
       );
+      if (!bundleRes.ok && bundleRes.status === 400) {
+        bundleRes = await this.request(
+          '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)',
+          {
+            method: 'POST',
+            body: JSON.stringify({ name: `Portage States ${shortName}`, values })
+          }
+        );
+      }
       if (!bundleRes.ok) {
         throw new Error(`Failed to create State bundle: HTTP ${bundleRes.status} ${JSON.stringify(bundleRes.data)}`);
       }

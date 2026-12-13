@@ -6,9 +6,12 @@ import {
   ImportSession,
   SessionFrozenError
 } from '../../packages/contract/domain.mjs';
-import { setCorsHeaders, sendJson, readJsonBody, createRateLimiter } from '../../packages/contract/http-utils.mjs';
+import { setCorsHeaders, sendJson, sendHtml, readJsonBody, createRateLimiter } from '../../packages/contract/http-utils.mjs';
 import { YouTrackLiveDriver } from '../../drivers/youtrack-live.mjs';
 import { compileYouTrackWorkflow } from './workflow-compiler.mjs';
+import { renderBoundedYouTrackProofPage } from './proof-view.mjs';
+
+const ALLOWED_TRIGGER_STATES = new Set(['Done', 'In Progress']);
 
 export function buildYouTrackProposal(schemaMetadata, backendMode) {
   const predicates = schemaMetadata?.userDeclaredRule?.predicates || ['all_review_items_complete'];
@@ -70,8 +73,34 @@ export function buildYouTrackProposal(schemaMetadata, backendMode) {
     consequence:
       backendMode === 'LOCAL_SANDBOX_FIXTURE'
         ? 'Approved commit creates an isolated local sandbox workspace executing the compiled YouTrack JS workflow natively, then freezes Portage’s import session to read-only.'
-        : 'Approved commit creates an isolated live JetBrains YouTrack project, uploads and attaches the native workflow app via youtrack-app CLI, and freezes Portage’s import session to read-only.'
+        : 'Approved commit creates an isolated live JetBrains YouTrack project, uploads and attaches the native workflow app via youtrack-app CLI, opens a bounded high-entropy proof view without enabling global guest access, and freezes Portage’s import session to read-only.'
   };
+}
+
+export function evaluateProofTriggerGuard(proofRecord, issueId, state) {
+  if (!proofRecord) {
+    return { allowed: false, status: 404, error: 'Unknown proof session.' };
+  }
+  const cleanId = String(issueId || '').trim();
+  const cleanState = String(state || '').trim();
+  if (!ALLOWED_TRIGGER_STATES.has(cleanState)) {
+    return { allowed: false, status: 400, error: 'Only "Done" or "In Progress" states are allowed on fixture triggers.' };
+  }
+  if (cleanId === proofRecord.releaseIssueId) {
+    return {
+      allowed: false,
+      status: 403,
+      error: 'Direct mutation of the release card is forbidden. Only JetBrains YouTrack native Issue.onChange workflow can transition it to Ready.'
+    };
+  }
+  if (!proofRecord.allowedTriggerIds.has(cleanId)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: `Issue "${cleanId}" is outside the bounded fixture trigger allowlist for project ${proofRecord.projectShortName}.`
+    };
+  }
+  return { allowed: true, issueId: cleanId, state: cleanState };
 }
 
 export function createYouTrackPeerServer({
@@ -84,9 +113,11 @@ export function createYouTrackPeerServer({
     : 'LOCAL_SANDBOX_FIXTURE'
 } = {}) {
   const sessions = new Map();
+  const proofSessions = new Map();
   const createdLiveProjects = [];
   const projectTtlMs = Number(process.env.PORTAGE_PROJECT_TTL_MS || 4 * 60 * 60 * 1000);
   const commitRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20 });
+  const triggerRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
   const liveDriver =
     backendMode === 'YOUTRACK_LIVE'
       ? new YouTrackLiveDriver({ baseUrl: youtrackUrl, token: youtrackToken })
@@ -99,6 +130,53 @@ export function createYouTrackPeerServer({
       const expired = createdLiveProjects.shift();
       await liveDriver.deleteProjectIfPermitted(expired.projectId);
     }
+  }
+
+  async function readLiveProofSnapshot(proofRecord) {
+    const [releaseIssue, ...triggerIssues] = await Promise.all([
+      liveDriver.readIssue(proofRecord.releaseIssueId),
+      ...proofRecord.subtaskIds.map((id) => liveDriver.readIssue(id)),
+      ...proofRecord.blockerIds.map((id) => liveDriver.readIssue(id))
+    ]);
+
+    const subCount = proofRecord.subtaskIds.length;
+    const subtaskIssues = triggerIssues.slice(0, subCount);
+    const blockerIssues = triggerIssues.slice(subCount);
+
+    return {
+      backendMode: 'YOUTRACK_LIVE',
+      proofMode: 'bounded_high_entropy_trigger_proxy',
+      globalGuestEnabled: false,
+      youtrackHost: liveDriver.baseUrl,
+      projectShortName: proofRecord.projectShortName,
+      youtrackProjectUrl: proofRecord.youtrackProjectUrl,
+      boardName: proofRecord.boardName,
+      workflow: {
+        workflowName: proofRecord.workflowName,
+        sha256: proofRecord.workflowSha256,
+        requireLinkedBlockerClosed: proofRecord.requireLinkedBlockerClosed,
+        targetState: proofRecord.targetState
+      },
+      counts: proofRecord.counts,
+      allowedTriggerIds: [...proofRecord.allowedTriggerIds],
+      releaseCard: {
+        id: releaseIssue.idReadable,
+        summary: releaseIssue.summary,
+        state: releaseIssue.stateName,
+        tags: (releaseIssue.tags || []).map((t) => t.name),
+        subtaskStates: subtaskIssues.map((s) => ({
+          id: s.idReadable,
+          summary: s.summary,
+          state: s.stateName
+        })),
+        blockerStates: blockerIssues.map((b) => ({
+          id: b.idReadable,
+          summary: b.summary,
+          state: b.stateName
+        }))
+      },
+      triggerHistory: proofRecord.triggerHistory
+    };
   }
 
   const server = http.createServer(async (req, res) => {
@@ -240,16 +318,40 @@ export function createYouTrackPeerServer({
           void sweepExpiredProjects();
           const live = await liveDriver.provisionBoardWorkspace(body.commitPayload, compiled);
           createdLiveProjects.push({ projectId: live.workspaceId, createdAtMs: Date.now() });
+
+          const proofToken = crypto.randomBytes(24).toString('base64url');
+          const allowedTriggerIds = new Set([...live.subtaskIds, ...live.blockerIds]);
+          proofSessions.set(proofToken, {
+            proofToken,
+            projectId: live.workspaceId,
+            projectShortName: live.projectShortName,
+            youtrackProjectUrl: live.workspaceUrl,
+            boardName: body.commitPayload.boardName,
+            releaseIssueId: live.releaseIssueId,
+            subtaskIds: live.subtaskIds,
+            blockerIds: live.blockerIds,
+            allowedTriggerIds,
+            counts: live.counts,
+            workflowName: compiled.workflowName,
+            workflowSha256: compiled.sha256,
+            requireLinkedBlockerClosed: compiled.requireLinkedBlockerClosed,
+            targetState: compiled.targetState,
+            triggerHistory: []
+          });
+
           commitReceipt = {
             sessionId,
             sessionState: 'committed_readonly',
             backendMode: 'YOUTRACK_LIVE',
-            backendNotice: `Live JetBrains YouTrack project ${live.projectShortName} with native workflow uploaded and attached via official @jetbrains/youtrack-apps-tools.`,
+            backendNotice: `Live JetBrains YouTrack project ${live.projectShortName} provisioned via least-privileged adapter with native workflow attached via youtrack-app CLI. Bounded proof view avoids enabling global guest access.`,
             workspaceId: live.projectShortName,
             projectId: live.workspaceId,
-            workspaceUrl: live.workspaceUrl,
+            workspaceUrl: `${origin}/proof/${proofToken}`,
+            youtrackProjectUrl: live.workspaceUrl,
             releaseIssueUrl: live.releaseIssueUrl,
-            readbackUrl: `${liveDriver.baseUrl}/api/issues/${live.releaseIssueId}?fields=idReadable,summary,customFields(name,value(name)),tags(name),links(direction,linkType(name,sourceToTarget,targetToSource),issues(idReadable,summary,customFields(name,value(name))))`,
+            readbackUrl: `${origin}/api/proof/${proofToken}/readback`,
+            proofToken,
+            proofTriggerUrl: `${origin}/api/proof/${proofToken}/trigger`,
             workflow: {
               workflowName: compiled.workflowName,
               sha256: compiled.sha256,
@@ -308,6 +410,100 @@ export function createYouTrackPeerServer({
       } catch (err) {
         const code = err instanceof SessionFrozenError ? 403 : err.statusCode || 400;
         sendJson(res, code, { error: err.message, code: err.name });
+      }
+      return;
+    }
+
+    // Bounded independent proof HTML view (Screen 3 for real YouTrack without global guest access).
+    const proofPageMatch = url.pathname.match(/^\/proof\/([A-Za-z0-9_-]{24,64})$/);
+    if (req.method === 'GET' && proofPageMatch) {
+      const record = proofSessions.get(proofPageMatch[1]);
+      if (!record || !liveDriver) {
+        sendHtml(res, 404, '<h1>Proof session not found</h1>');
+        return;
+      }
+      try {
+        const snapshot = await readLiveProofSnapshot(record);
+        sendHtml(
+          res,
+          200,
+          renderBoundedYouTrackProofPage({
+            proofToken: record.proofToken,
+            projectShortName: record.projectShortName,
+            youtrackHost: liveDriver.baseUrl,
+            youtrackProjectUrl: record.youtrackProjectUrl,
+            boardName: record.boardName,
+            workflowName: record.workflowName,
+            workflowSha256: record.workflowSha256,
+            requireLinkedBlockerClosed: record.requireLinkedBlockerClosed,
+            targetState: record.targetState,
+            initialSnapshot: snapshot
+          })
+        );
+      } catch (err) {
+        sendHtml(res, 502, `<h1>Live YouTrack readback failed</h1><p>${err.message}</p>`);
+      }
+      return;
+    }
+
+    // Bounded read-only readback directly from real YouTrack.
+    const proofReadbackMatch = url.pathname.match(/^\/api\/proof\/([A-Za-z0-9_-]{24,64})\/readback$/);
+    if (req.method === 'GET' && proofReadbackMatch) {
+      const record = proofSessions.get(proofReadbackMatch[1]);
+      if (!record || !liveDriver) {
+        sendJson(res, 404, { error: 'Proof session not found.' });
+        return;
+      }
+      try {
+        const snapshot = await readLiveProofSnapshot(record);
+        sendJson(res, 200, snapshot);
+      } catch (err) {
+        sendJson(res, 502, { error: err.message });
+      }
+      return;
+    }
+
+    // Bounded fixture trigger endpoint: strictly allowlists ONLY the 2 subtasks + 1 blocker, never release card or arbitrary IDs.
+    const proofTriggerMatch = url.pathname.match(/^\/api\/proof\/([A-Za-z0-9_-]{24,64})\/trigger$/);
+    if (req.method === 'POST' && proofTriggerMatch) {
+      const limit = triggerRateLimit(req);
+      if (!limit.allowed) {
+        sendJson(res, 429, { error: 'Trigger rate limit exceeded.', retryAfterSeconds: limit.retryAfterSeconds });
+        return;
+      }
+      const record = proofSessions.get(proofTriggerMatch[1]);
+      if (!record || !liveDriver) {
+        sendJson(res, 404, { error: 'Proof session not found.' });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const verdict = evaluateProofTriggerGuard(record, body.issueId, body.state);
+        if (!verdict.allowed) {
+          sendJson(res, verdict.status, { error: verdict.error });
+          return;
+        }
+        const t0 = performance.now();
+        await liveDriver.setIssueState(verdict.issueId, verdict.state);
+        const snapshot = await readLiveProofSnapshot(record);
+        const roundTripMs = Number((performance.now() - t0).toFixed(2));
+        record.triggerHistory.push({
+          issueId: verdict.issueId,
+          setState: verdict.state,
+          observedReleaseState: snapshot.releaseCard.state,
+          roundTripMs,
+          timestamp: new Date().toISOString()
+        });
+        sendJson(res, 200, {
+          ok: true,
+          issueId: verdict.issueId,
+          state: verdict.state,
+          observedReleaseState: snapshot.releaseCard.state,
+          roundTripMs,
+          snapshot
+        });
+      } catch (err) {
+        sendJson(res, err.statusCode || 502, { error: err.message });
       }
       return;
     }

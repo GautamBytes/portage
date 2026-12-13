@@ -45,34 +45,20 @@ async function verifyProfile02(manifestUrl, label) {
   return { manifest, network };
 }
 
-async function anonymousYouTrackSetState(ytBaseUrl, issueId, stateName) {
-  const t0 = performance.now();
-  const res = await fetch(
-    `${ytBaseUrl}/api/issues/${issueId}?fields=idReadable,customFields(name,value(name))`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        customFields: [
-          {
-            name: 'State',
-            $type: 'StateIssueCustomField',
-            value: { name: stateName }
-          }
-        ]
-      })
-    }
-  );
-  assert.equal(res.status, 200, `Anonymous flip on ${issueId} -> ${stateName} returned HTTP ${res.status}`);
-  return Number((performance.now() - t0).toFixed(2));
+async function triggerBoundedProof(triggerUrl, issueId, state) {
+  const res = await fetch(triggerUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ issueId, state })
+  });
+  const data = await res.json();
+  return { status: res.status, data };
 }
 
-async function anonymousReadState(readbackUrl) {
+async function readBoundedProof(readbackUrl) {
   const res = await fetch(readbackUrl, { headers: { Accept: 'application/json' } });
-  assert.equal(res.status, 200, `Anonymous readback returned HTTP ${res.status}`);
-  const data = await res.json();
-  const stateField = (data.customFields || []).find((f) => f.name === 'State');
-  return { data, stateName: stateField?.value?.name || null };
+  assert.equal(res.status, 200, `Bounded proof readback returned HTTP ${res.status}`);
+  return res.json();
 }
 
 async function main() {
@@ -96,7 +82,7 @@ async function main() {
 
   const ytBaseUrl = new URL(health.youtrackHost).origin;
 
-  // Verify anonymous guest cannot create admin projects on YouTrack Cloud.
+  // Verify anonymous users cannot perform admin project creation on YouTrack.
   const adminProbe = await fetch(`${ytBaseUrl}/api/admin/projects`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -129,7 +115,7 @@ async function main() {
     return;
   }
 
-  // 2. Run repeated isolated live public commits + freeze 403 + anonymous native rule checks.
+  // 2. Run repeated isolated live public commits + freeze 403 + bounded proof security + native YouTrack transitions.
   const runs = [];
   for (let i = 0; i < REPEAT_RUNS; i += 1) {
     const propRes = await fetch(new URL(peer.manifest.portage_adapter.endpoints.propose, PEER_URL), {
@@ -155,7 +141,9 @@ async function main() {
     const receipt = await commitRes.json();
     assert.equal(receipt.backendMode, 'YOUTRACK_LIVE');
     assert.equal(receipt.sessionState, 'committed_readonly');
+    assert.ok(receipt.proofToken && receipt.proofToken.length >= 24, 'Commit must mint high-entropy proof token');
 
+    // Confirm old Portage import session is frozen read-only (HTTP 403).
     const freezeRes = await fetch(receipt.writeEndpointForFreezeTest, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -163,38 +151,55 @@ async function main() {
     });
     assert.equal(freezeRes.status, 403, 'Frozen session must return HTTP 403');
 
+    // Confirm Screen 3 bounded proof HTML loads cleanly with zero login.
+    const proofPageRes = await fetch(receipt.workspaceUrl);
+    assert.equal(proofPageRes.status, 200, 'Bounded proof HTML view must return HTTP 200');
+
+    // Confirm release card direct mutation and arbitrary issue IDs are hard-blocked (HTTP 403).
+    const relBlock = await triggerBoundedProof(receipt.proofTriggerUrl, receipt.releaseCard.id, 'Done');
+    assert.equal(relBlock.status, 403, 'Direct release-card mutation must be blocked with HTTP 403');
+    const arbBlock = await triggerBoundedProof(receipt.proofTriggerUrl, 'DEMO-1', 'Done');
+    assert.equal(arbBlock.status, 403, 'Arbitrary external issue ID must be blocked with HTTP 403');
+
     const [sub1, sub2] = receipt.releaseCard.subtaskIds;
     const [blocker] = receipt.releaseCard.blockerIds;
 
-    // Incomplete Case A (anonymous): subtasks Done, blocker In Progress -> In Review.
-    await anonymousYouTrackSetState(ytBaseUrl, sub1, 'Done');
-    await anonymousYouTrackSetState(ytBaseUrl, sub2, 'Done');
-    const incA = await anonymousReadState(receipt.readbackUrl);
-    assert.equal(incA.stateName, 'In Review', `Run ${i + 1}: subtasks-only must stay In Review`);
+    // Incomplete Case A: subtasks Done, blocker In Progress -> real YouTrack keeps release in In Review.
+    assert.equal((await triggerBoundedProof(receipt.proofTriggerUrl, sub1, 'Done')).status, 200);
+    assert.equal((await triggerBoundedProof(receipt.proofTriggerUrl, sub2, 'Done')).status, 200);
+    const incA = await readBoundedProof(receipt.readbackUrl);
+    assert.equal(incA.releaseCard.state, 'In Review', `Run ${i + 1}: subtasks-only must stay In Review`);
 
-    // Incomplete Case B (anonymous): reopen sub2, close blocker -> In Review.
-    await anonymousYouTrackSetState(ytBaseUrl, sub2, 'In Progress');
-    await anonymousYouTrackSetState(ytBaseUrl, blocker, 'Done');
-    const incB = await anonymousReadState(receipt.readbackUrl);
-    assert.equal(incB.stateName, 'In Review', `Run ${i + 1}: blocker-only must stay In Review`);
+    // Incomplete Case B: reopen sub2, close blocker -> real YouTrack keeps release in In Review.
+    assert.equal((await triggerBoundedProof(receipt.proofTriggerUrl, sub2, 'In Progress')).status, 200);
+    assert.equal((await triggerBoundedProof(receipt.proofTriggerUrl, blocker, 'Done')).status, 200);
+    const incB = await readBoundedProof(receipt.readbackUrl);
+    assert.equal(incB.releaseCard.state, 'In Review', `Run ${i + 1}: blocker-only must stay In Review`);
 
-    // Complete both (anonymous) -> native Ready in <10s.
-    const t0 = performance.now();
-    await anonymousYouTrackSetState(ytBaseUrl, sub2, 'Done');
-    const done = await anonymousReadState(receipt.readbackUrl);
-    const transitionMs = Number((performance.now() - t0).toFixed(2));
-    assert.equal(done.stateName, 'Ready', `Run ${i + 1}: completing both must move natively to Ready`);
-    assert.ok(transitionMs < 10000, `Run ${i + 1}: native transition exceeded 10s (${transitionMs}ms)`);
+    // Complete both -> real YouTrack native Issue.onChange workflow moves release to Ready in <10s.
+    const finalFlip = await triggerBoundedProof(receipt.proofTriggerUrl, sub2, 'Done');
+    assert.equal(finalFlip.status, 200);
+    assert.equal(finalFlip.data.observedReleaseState, 'Ready', `Run ${i + 1}: completing both must move natively to Ready`);
+    assert.ok(finalFlip.data.roundTripMs < 10000, `Run ${i + 1}: native transition exceeded 10s (${finalFlip.data.roundTripMs}ms)`);
+
+    const rb = await readBoundedProof(receipt.readbackUrl);
+    assert.equal(rb.backendMode, 'YOUTRACK_LIVE');
+    assert.equal(rb.releaseCard.state, 'Ready');
+    assert.equal(rb.counts.importedCards, 5);
+    assert.equal(rb.counts.translatedSubtasks, 2);
+    assert.equal(rb.counts.dependencyLinks, 1);
 
     runs.push({
       run: i + 1,
       projectShortName: receipt.workspaceId,
-      workspaceUrl: receipt.workspaceUrl,
+      proofUrl: receipt.workspaceUrl,
       releaseIssueId: receipt.releaseCard.id,
       sessionFreeze403: true,
+      releaseCardMutationBlocked403: true,
+      arbitraryIssueIdBlocked403: true,
       incompleteCasesStayedInReview: true,
-      finalState: done.stateName,
-      nativeTransitionMs: transitionMs
+      finalState: rb.releaseCard.state,
+      nativeRoundTripMs: finalFlip.data.roundTripMs
     });
   }
 
@@ -205,6 +210,7 @@ async function main() {
         workbenchUrl: WORKBENCH_URL,
         peerUrl: PEER_URL,
         youtrackUrl: ytBaseUrl,
+        globalGuestRequired: false,
         anonymousAdminBlockedStatus: adminProbe.status,
         repeatedRuns: runs
       },

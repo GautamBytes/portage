@@ -27,34 +27,13 @@ function closeServer(server) {
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
-async function anonymousYouTrackSetState(baseUrl, issueId, stateName) {
-  const t0 = performance.now();
-  const res = await fetch(
-    `${baseUrl}/api/issues/${issueId}?fields=idReadable,customFields(name,value(name))`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        customFields: [
-          {
-            name: 'State',
-            $type: 'StateIssueCustomField',
-            value: { name: stateName }
-          }
-        ]
-      })
-    }
-  );
-  assert.equal(res.status, 200, `Anonymous guest flip on ${issueId} must succeed (HTTP ${res.status})`);
-  return { ms: Number((performance.now() - t0).toFixed(2)) };
-}
-
-async function anonymousYouTrackReadIssue(readbackUrl) {
-  const res = await fetch(readbackUrl, { headers: { Accept: 'application/json' } });
-  assert.equal(res.status, 200, `Anonymous readback must succeed (HTTP ${res.status})`);
-  const data = await res.json();
-  const stateField = (data.customFields || []).find((f) => f.name === 'State');
-  return { data, stateName: stateField?.value?.name || null };
+async function triggerProof(triggerUrl, issueId, state) {
+  const res = await fetch(triggerUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ issueId, state })
+  });
+  return { status: res.status, data: await res.json() };
 }
 
 async function main() {
@@ -120,10 +99,9 @@ async function main() {
     });
     assert.equal(freezeProbe.status, 403, 'Committed session must reject writes with HTTP 403');
 
-    // Close Portage Workbench, Rejector, AND YouTrack Peer completely before destination mutations.
+    // Close Portage Workbench and Rejector completely before running Screen 3 proof triggers.
     await closeServer(workbenchServer);
     await closeServer(rejectorServer);
-    await closeServer(peerServer);
 
     let callerDown = false;
     try {
@@ -133,28 +111,30 @@ async function main() {
     }
     assert.equal(callerDown, true, 'Portage caller must be unreachable after shutdown');
 
+    // Guard checks: release card and arbitrary issue IDs must return HTTP 403.
+    assert.equal((await triggerProof(receipt.proofTriggerUrl, receipt.releaseCard.id, 'Done')).status, 403);
+    assert.equal((await triggerProof(receipt.proofTriggerUrl, 'DEMO-1', 'Done')).status, 403);
+
     const [sub1, sub2] = receipt.releaseCard.subtaskIds;
     const [blocker] = receipt.releaseCard.blockerIds;
 
-    // Incomplete Case A (anonymous judge): subtasks Done, blocker In Progress -> stays In Review.
-    await anonymousYouTrackSetState(youtrackUrl, sub1, 'Done');
-    await anonymousYouTrackSetState(youtrackUrl, sub2, 'Done');
-    const afterSubtasks = await anonymousYouTrackReadIssue(receipt.readbackUrl);
-    assert.equal(afterSubtasks.stateName, 'In Review', 'Subtasks-only must remain In Review');
+    // Incomplete Case A: subtasks Done, blocker In Progress -> stays In Review.
+    assert.equal((await triggerProof(receipt.proofTriggerUrl, sub1, 'Done')).status, 200);
+    const afterSubtasks = await triggerProof(receipt.proofTriggerUrl, sub2, 'Done');
+    assert.equal(afterSubtasks.data.observedReleaseState, 'In Review', 'Subtasks-only must remain In Review');
 
-    // Incomplete Case B (anonymous judge): reset sub2, close blocker -> stays In Review.
-    await anonymousYouTrackSetState(youtrackUrl, sub2, 'In Progress');
-    await anonymousYouTrackSetState(youtrackUrl, blocker, 'Done');
-    const afterBlockerOnly = await anonymousYouTrackReadIssue(receipt.readbackUrl);
-    assert.equal(afterBlockerOnly.stateName, 'In Review', 'Blocker-only must remain In Review');
+    // Incomplete Case B: reset sub2, close blocker -> stays In Review.
+    assert.equal((await triggerProof(receipt.proofTriggerUrl, sub2, 'In Progress')).status, 200);
+    const afterBlockerOnly = await triggerProof(receipt.proofTriggerUrl, blocker, 'Done');
+    assert.equal(afterBlockerOnly.data.observedReleaseState, 'In Review', 'Blocker-only must remain In Review');
 
-    // Complete both conditions (anonymous judge) -> moves natively to Ready in <10s.
-    const t0 = performance.now();
-    await anonymousYouTrackSetState(youtrackUrl, sub2, 'Done');
-    const afterComplete = await anonymousYouTrackReadIssue(receipt.readbackUrl);
-    const transitionMs = Number((performance.now() - t0).toFixed(2));
-    assert.equal(afterComplete.stateName, 'Ready', 'Both conditions complete must move natively to Ready');
-    assert.ok(transitionMs < 10000, `Transition exceeded 10s (${transitionMs}ms)`);
+    // Complete both -> moves natively to Ready inside YouTrack in <10s.
+    const afterComplete = await triggerProof(receipt.proofTriggerUrl, sub2, 'Done');
+    assert.equal(afterComplete.data.observedReleaseState, 'Ready', 'Both conditions complete must move natively to Ready');
+    assert.ok(afterComplete.data.roundTripMs < 10000, `Transition exceeded 10s (${afterComplete.data.roundTripMs}ms)`);
+
+    const rb = await (await fetch(receipt.readbackUrl)).json();
+    assert.equal(rb.releaseCard.state, 'Ready');
 
     console.log(
       JSON.stringify(
@@ -165,12 +145,13 @@ async function main() {
           releaseIssueId: receipt.releaseCard.id,
           sessionFreeze403: true,
           portageCallerClosed: true,
-          anonymousJudgeMutationsAndReadback: true,
+          releaseCardMutationBlocked403: true,
+          arbitraryIssueIdBlocked403: true,
           incompleteSubtasksOnlyStayedInReview: true,
           incompleteBlockerOnlyStayedInReview: true,
-          finalNativeState: afterComplete.stateName,
-          nativeTransitionMs: transitionMs,
-          counts: receipt.counts
+          finalNativeState: rb.releaseCard.state,
+          nativeRoundTripMs: afterComplete.data.roundTripMs,
+          counts: rb.counts
         },
         null,
         2
