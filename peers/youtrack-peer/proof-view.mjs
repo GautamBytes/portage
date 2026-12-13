@@ -19,13 +19,20 @@ const logo = asset('portage.svg', 'image/svg+xml');
 const titan = asset('Titan.woff2', 'font/woff2');
 const nunito = asset('Nunito.woff2', 'font/woff2');
 
-function mountProof({ initial, live, api }) {
+function mountProof({ initial, live, isGitHub, api }) {
   const byId = id => document.getElementById(id);
   const main = document.querySelector('main');
   const list = byId(live ? 'trigger-list' : 'issues-list');
   const readback = byId(live ? 'readback-pre' : 'readback-json');
   const guard = byId('test-release-block');
-  const { targetState, requireLinkedBlockerClosed } = initial.workflow;
+  const shipBtn = byId('ship-release-btn');
+  const {
+    targetState,
+    requireLinkedBlockerClosed,
+    enableRegressionGuard,
+    enableCriticalBugTriage,
+    mappedTriageLogin
+  } = initial.workflow;
   if (!initial.releaseCard) {
     byId('error').textContent = 'The destination has no release card to verify.';
     document.querySelector('.grid').remove();
@@ -35,7 +42,7 @@ function mountProof({ initial, live, api }) {
   function element(tag, className, label) {
     const el = document.createElement(tag);
     el.className = className;
-    el.textContent = label;
+    if (label != null) el.textContent = label;
     return el;
   }
 
@@ -60,73 +67,181 @@ function mountProof({ initial, live, api }) {
     return row;
   }
 
+  function renderTriage(data) {
+    const card = byId('triage-card');
+    if (!card) return;
+    if (!enableCriticalBugTriage) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const targetNote = byId('triage-mapping-note');
+    if (targetNote) {
+      targetNote.textContent = mappedTriageLogin
+        ? 'Mapped valid owner: ' + mappedTriageLogin + ' (existing owners preserved).'
+        : 'Fail closed: no mapped owner configured.';
+    }
+    const triageList = byId('triage-list');
+    const items = data.triageIssues || [];
+    if (!items.length) {
+      triageList.replaceChildren(element('p', 'muted pad-note', 'File an unowned or already-owned critical bug to verify native triage.'));
+      return;
+    }
+    triageList.replaceChildren(...items.map(bug => {
+      const autoTriaged = (bug.tags || []).includes('triage:assigned');
+      const row = element('div', 'issue-row' + (bug.assignee ? ' complete' : ''), '');
+      const marker = element('span', 'marker ' + (autoTriaged ? 'task' : 'blocker'), '');
+      marker.append(byId(bug.assignee ? 'done-symbol' : 'blocker-symbol').content.cloneNode(true));
+      const summary = element('div', 'summary', '');
+      const metaParts = ['Critical bug · ' + bug.id];
+      if (bug.initialAssignee) metaParts.push('Pre-owned (' + bug.initialAssignee + ')');
+      else metaParts.push('Started unowned');
+      summary.append(element('div', 'meta', metaParts.join(' · ')), element('strong', 'issue-title', bug.summary));
+      const ownerLine = element('div', 'meta', 'Assignee: ' + (bug.assignee || 'Unassigned') + (autoTriaged ? ' · triage:assigned' : ' · existing owner preserved'));
+      summary.append(ownerLine);
+      const controls = element('div', 'controls', '');
+      const replayBtn = element('button', 'secondary', 'Replay');
+      replayBtn.type = 'button';
+      replayBtn.dataset.triageMode = 'replay';
+      replayBtn.dataset.triageIssue = bug.id;
+      replayBtn.setAttribute('aria-label', 'Replay triage event · ' + bug.id);
+      controls.append(replayBtn);
+      row.append(marker, summary, controls);
+      return row;
+    }));
+  }
+
   function render(data) {
     readback.textContent = JSON.stringify(data, null, 2);
     const release = data.releaseCard;
-    // Local exports can include subtasks from cards outside this release.
-    const linkedIds = live ? null : new Set(data.issues.find(issue => issue.id === release.id).subtaskIds);
+    const linkedIds = (!live && Array.isArray(data.issues))
+      ? new Set((data.issues.find(issue => issue.id === release.id)?.subtaskIds) || [])
+      : null;
     const subtasks = release.subtaskStates.filter(task => !linkedIds || linkedIds.has(task.id));
-    const blockers = release.blockerStates;
+    const blockers = release.blockerStates || [];
+    const unrelated = release.unrelatedStates || [];
     const conditions = requireLinkedBlockerClosed ? subtasks.concat(blockers) : subtasks;
     const completed = conditions.filter(item => item.state === 'Done').length;
     byId('progress').max = Math.max(conditions.length, 1);
     byId('progress').value = completed;
     byId('tally').textContent = completed + ' of ' + conditions.length + ' complete';
-    const ready = release.state === targetState;
+
+    const shippedDone = release.state === 'Done';
+    const ready = release.state === targetState || shippedDone;
+    const hasRisk = (release.tags || []).includes('regression-risk');
     const outcome = byId('outcome');
     outcome.classList.toggle('celebrate', ready && outcome.dataset.ready === 'false');
     outcome.dataset.ready = ready;
     byId('state').textContent = release.state;
+
+    const riskBadge = byId('risk-badge');
+    if (riskBadge) {
+      riskBadge.hidden = !hasRisk;
+    }
+    if (shipBtn) {
+      shipBtn.hidden = !(enableRegressionGuard && release.state === targetState);
+    }
+
     const openTasks = subtasks.filter(task => task.state !== 'Done').length;
     const waiting = [];
     if (openTasks) waiting.push(openTasks + (openTasks === 1 ? ' review task' : ' review tasks'));
     if (requireLinkedBlockerClosed && blockers.some(issue => issue.state !== 'Done')) waiting.push('the linked blocker');
-    byId('reason').textContent = ready
-      ? waiting.length ? 'Reopening a task doesn’t undo a completed release.' : 'All clear! The destination has moved the release to ' + targetState + '.'
-      : waiting.length ? 'Waiting for ' + waiting.join(' and ') + '.' : 'Conditions met. Refresh to check the release state.';
-    list.replaceChildren(
+
+    if (shippedDone) {
+      byId('reason').textContent = 'Shipped Done! Reopening prerequisites leaves a shipped release in Done.';
+    } else if (hasRisk) {
+      byId('reason').textContent = 'Regression guard triggered: a prerequisite reopened, returning this release to ' + release.state + ' with regression-risk.';
+    } else if (ready) {
+      byId('reason').textContent = waiting.length
+        ? 'Reopening a task doesn’t undo a completed release unless Regression guard is enabled.'
+        : 'All clear! The destination has moved the release to ' + targetState + (isGitHub ? ' (status:ready).' : '.');
+    } else {
+      byId('reason').textContent = waiting.length
+        ? 'Waiting for ' + waiting.join(' and ') + '.'
+        : isGitHub ? 'Conditions met. Refresh if GitHub Actions is still finishing.' : 'Conditions met. Refresh to check the release state.';
+    }
+
+    const rows = [
       ...subtasks.map(issue => issueRow(issue, 'Review task', true)),
       ...blockers.map(issue => issueRow(issue, requireLinkedBlockerClosed ? 'Linked blocker' : 'Linked blocker (optional)', true, 'blocker'))
-    );
-    if (!live) {
-      const visible = new Set([release.id, ...subtasks.map(i => i.id), ...blockers.map(i => i.id)]);
-      const others = data.issues.filter(issue => !visible.has(issue.id));
-      byId('other-issues').hidden = !others.length;
-      byId('other-list').replaceChildren(...others.map(issue => issueRow(issue, issue.kind, issue.kind === 'subtask')));
+    ];
+    if (enableRegressionGuard && unrelated.length) {
+      rows.push(...unrelated.map(issue => issueRow(issue, 'Unrelated card (must stay Ready)', true, 'task')));
     }
-    const history = (live ? data.triggerHistory : data.workflow.ruleExecutions) || [];
+    list.replaceChildren(...rows);
+
+    if (!live && Array.isArray(data.issues)) {
+      const visible = new Set([release.id, ...subtasks.map(i => i.id), ...blockers.map(i => i.id), ...unrelated.map(i => i.id)]);
+      const others = data.issues.filter(issue => !visible.has(issue.id) && issue.kind !== 'critical_bug');
+      const otherWrap = byId('other-issues');
+      if (otherWrap) {
+        otherWrap.hidden = !others.length;
+        byId('other-list').replaceChildren(...others.map(issue => issueRow(issue, issue.kind, issue.kind === 'subtask')));
+      }
+    }
+
+    renderTriage(data);
+
+    const history = (live ? data.triggerHistory : (data.triggerHistory || data.workflow.ruleExecutions)) || [];
     byId('history-list').replaceChildren(...history.slice().reverse().map(entry => {
-      const result = live ? entry.observedReleaseState :
-        entry.nativeTransitions.find(change => change.issueId === release.id)?.to;
-      const line = element('li', result === targetState ? 'arrived' : '', '');
+      const result = entry.observedReleaseState ||
+        entry.nativeTransitions?.find(change => change.issueId === release.id)?.to;
+      const line = element('li', result === targetState || result === 'Done' ? 'arrived' : '', '');
       line.append(
         element('strong', '', (entry.issueId || entry.triggeredByIssueId) + ' → ' + (entry.setState || entry.toState)),
-        element('span', 'history-state', result ? 'Release · ' + result : 'No transition'),
-        element('span', 'duration', (entry.roundTripMs ?? entry.durationMs) + ' ms')
+        element('span', 'history-state', result ? 'Release · ' + result : 'No transition')
       );
+      if (entry.actionsRunUrl) {
+        const link = element('a', 'log-link', 'Actions run');
+        link.href = entry.actionsRunUrl;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        line.append(link);
+      }
+      line.append(element('span', 'duration', (entry.roundTripMs ?? entry.durationMs) + ' ms'));
       return line;
     }));
     byId('no-history').hidden = !!history.length;
   }
 
   async function update(button) {
-    const { issue, next } = button.dataset;
+    const { issue, next, triageMode, triageIssue } = button.dataset;
     const status = byId('error');
+    const busyBanner = byId('busy-note');
     status.textContent = '';
+    if (busyBanner && isGitHub && live) {
+      busyBanner.textContent = 'Running native GitHub Actions workflow (usually 12 to 25 seconds)…';
+      busyBanner.hidden = false;
+    }
     main.querySelectorAll('button').forEach(control => control.disabled = true);
     button.setAttribute('aria-busy', 'true');
     try {
-      if (issue || button === guard) {
-        const issueId = issue || initial.releaseCard.id;
-        const response = await fetch(live ? api + '/trigger' : api + '/issues/' + encodeURIComponent(issueId), {
-          method: live ? 'POST' : 'PATCH',
+      if (button === shipBtn) {
+        const response = await fetch(api + '/ship', {
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(live ? { issueId, state: next || 'Done' } : { state: next })
+          body: JSON.stringify({})
+        });
+        if (!response.ok) throw new Error((await response.json()).error || 'Could not mark release shipped.');
+      } else if (triageMode) {
+        const response = await fetch(api + '/triage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: triageMode, issueId: triageIssue || undefined })
+        });
+        if (!response.ok) throw new Error((await response.json()).error || 'Could not run triage fixture.');
+      } else if (issue || button === guard) {
+        const issueId = issue || initial.releaseCard.id;
+        const useProofApi = live || initial.proofMode === 'bounded_high_entropy_trigger_proxy';
+        const response = await fetch(useProofApi ? api + '/trigger' : api + '/issues/' + encodeURIComponent(issueId), {
+          method: useProofApi ? 'POST' : 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(useProofApi ? { issueId, state: next || 'Done' } : { state: next })
         });
         if (button === guard) {
           const result = byId('guard-result');
           result.textContent = response.status === 403
-            ? 'Verified HTTP 403 · YouTrack peer rejected the direct edit.'
+            ? 'Verified HTTP 403 · ' + (isGitHub ? 'GitHub peer' : 'YouTrack peer') + ' rejected the direct edit.'
             : 'Unexpected HTTP ' + response.status + '. The write restriction could not be verified.';
           result.classList.toggle('error', response.status !== 403);
         } else if (!response.ok) {
@@ -139,6 +254,7 @@ function mountProof({ initial, live, api }) {
     } catch (error) {
       status.textContent = error.message;
     } finally {
+      if (busyBanner) busyBanner.hidden = true;
       main.querySelectorAll('button').forEach(control => control.disabled = false);
       button.removeAttribute('aria-busy');
       if (issue) [...main.querySelectorAll('button[data-issue]')].find(b => b.dataset.issue === issue)?.focus({ preventScroll: true });
@@ -149,15 +265,24 @@ function mountProof({ initial, live, api }) {
   byId('release-name').textContent = initial.releaseCard.summary;
   byId('release-key').textContent = initial.releaseCard.id;
   byId('workflow').textContent = [initial.workflow.workflowName, initial.workflow.sha256?.slice(0, 12)].filter(Boolean).join(' · ');
-  byId('project').textContent = live ? initial.projectShortName : initial.workspaceId;
-  byId('target').textContent = targetState;
+  byId('project').textContent = initial.projectShortName || initial.workspaceId;
+  byId('target').textContent = isGitHub ? (initial.workflow.targetLabel || 'status:ready') : targetState;
   byId('requirements').textContent = requireLinkedBlockerClosed
-    ? 'Complete every review task and close the linked blocker.'
+    ? 'Complete every review task and close the linked blocker' + (isGitHub ? ' (state_reason=completed).' : '.')
     : 'Complete every review task. Linked blockers are optional.';
   if (live) {
-    byId('host').textContent = initial.youtrackHost;
-    const project = new URL(initial.youtrackProjectUrl);
-    if (['https:', 'http:'].includes(project.protocol)) byId('project-url').href = project.href;
+    const hostEl = byId('host');
+    if (hostEl) hostEl.textContent = initial.youtrackHost || '';
+    const projectLink = byId('project-url');
+    if (projectLink && initial.youtrackProjectUrl) {
+      const project = new URL(initial.youtrackProjectUrl);
+      if (['https:', 'http:'].includes(project.protocol)) projectLink.href = project.href;
+    }
+    const actionsLink = byId('actions-url');
+    if (actionsLink && initial.actionsUrl) {
+      const act = new URL(initial.actionsUrl);
+      if (['https:', 'http:'].includes(act.protocol)) actionsLink.href = act.href;
+    }
   }
   main.addEventListener('click', event => {
     const button = event.target.closest('button');
@@ -184,23 +309,35 @@ function icon(name) {
 }
 
 export function renderBoundedYouTrackProofPage({ proofToken, initialSnapshot }) {
-  const live = initialSnapshot.backendMode === 'YOUTRACK_LIVE';
-  const api = live ? '/api/proof/' + encodeURIComponent(proofToken) : '/api/workspaces/' + encodeURIComponent(initialSnapshot.workspaceId);
-  const input = JSON.stringify({ api, live, initial: initialSnapshot }).replaceAll('<', '\\u003c');
-  const destination = live ? 'YouTrack Cloud' : 'Local sandbox';
+  const isGitHub = initialSnapshot.destinationKind === 'github' || initialSnapshot.backendMode === 'GITHUB_LIVE';
+  const live = initialSnapshot.backendMode === 'YOUTRACK_LIVE' || initialSnapshot.backendMode === 'GITHUB_LIVE';
+  const useProofProxy = live || Boolean(proofToken);
+  const api = useProofProxy
+    ? '/api/proof/' + encodeURIComponent(proofToken)
+    : '/api/workspaces/' + encodeURIComponent(initialSnapshot.workspaceId);
+  const input = JSON.stringify({ api, live, isGitHub, initial: initialSnapshot }).replaceAll('<', '\\u003c');
+  const destination = initialSnapshot.backendMode === 'GITHUB_LIVE'
+    ? 'GitHub Actions'
+    : initialSnapshot.backendMode === 'YOUTRACK_LIVE'
+      ? 'YouTrack Cloud'
+      : isGitHub ? 'GitHub sandbox' : 'Local sandbox';
+  const engineLabel = isGitHub ? 'GitHub Actions' : live ? 'YouTrack' : 'the sandbox';
+  const ruleEngineNote = isGitHub ? 'Fixed GitHub Actions workflow' : 'Issue.onChange';
+
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Verify release rule · Portage</title>
+<title>Verify workflow rules · Portage</title>
 <link rel="icon" href="${logo}">
 <style>
 @font-face{font-family:Titan;src:url("${titan}") format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:Nunito;src:url("${nunito}") format("woff2");font-weight:200 1000;font-display:swap}
 :root{--ink:#111d46;--muted:#49567b;--blue:#2859ec;--yellow:#ffdf45;--mint:#57efcb;--pink:#ff98c9;--paper:#f2faff;--line:#c5d4ec}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;color:var(--ink);background:var(--paper);font:700 15px/1.5 Nunito,system-ui,sans-serif;overflow-wrap:anywhere}
 h1,h2,p,ul{margin:0;padding:0}
 h1,h2,#state{font-family:Titan,system-ui,sans-serif;font-weight:400;letter-spacing:-.025em;line-height:1.15}
@@ -228,6 +365,7 @@ main .primary:hover:enabled{background:#ffed8d}
 .conditions,.evidence{display:grid;gap:26px;grid-template-columns:minmax(0,1fr)}
 .card{border:2.5px solid var(--ink);border-radius:25px;background:white;box-shadow:0 5px var(--ink)}
 .pad,.inner{padding:22px 24px}
+.pad-note{padding:18px 24px}
 .inner{border-radius:22px 22px 0 0;border-bottom:2.5px solid var(--ink);background:var(--mint);padding-block:17px}
 .inner h2::after{content:"";height:15px;flex:0 0 54px;margin-left:auto;border:2px solid var(--ink);background:repeating-linear-gradient(-45deg,#fff 0 7px,#ff576a 7px 14px);border-radius:24px}
 .inner p{margin-top:6px;color:var(--ink)}
@@ -247,6 +385,7 @@ main .primary:hover:enabled{background:#ffed8d}
 .pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--blue)}
 .complete .pill{background:#cdfff0}
 .complete .pill::before{background:#047456}
+.risk-pill{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 11px;border-radius:99px;background:#fff0d4;border:2px solid var(--ink);color:#8f2400;font-size:12px;font-weight:950}
 #outcome{--tone:#ffb7d2;--accent:#ff8a67;isolation:isolate;position:relative}
 #outcome[data-ready=true]{--tone:var(--mint);--accent:#3addb6}
 .status{position:relative;min-height:146px;padding:20px 41% 20px 24px;display:grid;align-content:center;justify-items:start;background:var(--tone);border-radius:22px 22px 0 0;border-bottom:2.5px solid var(--ink)}
@@ -260,6 +399,7 @@ main .primary:hover:enabled{background:#ffed8d}
 .release h2{font-size:18px}
 .release .meta{gap:5px}
 .release svg{width:15px}
+.ship-row{margin-top:14px}
 .count{justify-content:space-between;flex-wrap:wrap;font-size:14px;font-weight:900}
 #tally{font-variant-numeric:tabular-nums}
 progress{margin-top:7px;appearance:none;display:block;width:100%;height:18px;border:2px solid var(--ink);background:#edf3ff;accent-color:var(--accent);border-radius:16px;overflow:hidden}
@@ -269,6 +409,8 @@ progress::-moz-progress-bar{background:var(--accent)}
 .guard{border-top:2px dashed var(--line);padding:16px 24px 20px;background:#f3f8ff;border-radius:0 0 22px 22px}
 #guard-result{margin-top:12px;font-weight:850;color:#086c54}
 #guard-result:empty{display:none}
+#triage-card .inner{background:#ffe59a}
+.triage-actions{display:flex;gap:10px;flex-wrap:wrap;padding:16px 24px;border-bottom:2px dashed var(--line);background:#fffbef}
 #history .inner{background:#a2dfff}
 .history-list{list-style:none;max-height:246px;overflow:auto;padding-inline:24px}
 .history-list:not(:empty){margin-block:12px}
@@ -282,10 +424,12 @@ progress::-moz-progress-bar{background:var(--accent)}
 .history-list .arrived::after{background:var(--mint)}
 .history-state{margin-left:auto;color:var(--muted);font-weight:800}
 .arrived .history-state{color:#047456;font-weight:950}
+.log-link{font-size:12px;font-weight:900;color:var(--blue);text-decoration:underline}
 .duration{font-variant-numeric:tabular-nums;min-width:62px;text-align:right}
 #no-history{padding:22px 24px}
 .error,#guard-result.error{color:#a3173e}
 #error:not(:empty){padding:14px;background:#fee8ec;border:2px solid;border-radius:16px;margin-bottom:24px}
+#busy-note{padding:12px 16px;background:#e4f2ff;border:2px solid var(--ink);border-radius:16px;margin-bottom:20px;font-weight:900}
 details{margin-top:18px;border-top:2px dashed var(--line);padding-top:14px}
 summary{cursor:pointer;font-weight:900}
 pre{border-radius:12px;padding:16px;max-height:360px;overflow:auto;background:var(--ink);color:#deebff;font:12px/1.6 ui-monospace,monospace}
@@ -314,11 +458,11 @@ pre{border-radius:12px;padding:16px;max-height:360px;overflow:auto;background:va
   .intro .wrap{padding-inline:0;grid-template-columns:minmax(0,1fr) 35%}
   .grid{display:flex;flex-direction:column;gap:22px}.card, .conditions,.evidence{width:100%}
   .conditions,.evidence{display:contents}
-  #outcome{order:-1}#history{order:1}.tech{order:2}
+  #outcome{order:-1}#triage-card{order:1}#history{order:2}.tech{order:3}
   .status{min-height:clamp(114px,25vw,162px)}
   .status .friend{right:3%;width:36%}
   #state{font-size:clamp(31px,8vw,50px)}
-  .guard{padding-inline:16px}
+  .guard,.triage-actions{padding-inline:16px}
 }
 @media(max-width:620px){
   .intro .wrap{grid-template-columns:minmax(0,1fr);text-align:center;gap:8px;padding:12px 0 14px}
@@ -365,13 +509,14 @@ ${shell}
   <div class="wrap">
     <div>
       <h1>Test your <em>release rule.</em></h1>
-      <p>You can close Portage now. Change the tasks below and watch ${live ? 'YouTrack' : 'the sandbox'} update your release.</p>
+      <p>You can close Portage now. Change the tasks below and watch ${engineLabel} enforce your rules natively.</p>
     </div>
     <img class="captain" data-reaction="Make the captain squawk" src="${captain}" width="400" alt="">
   </div>
 </div>
 <main class="wrap">
   <div id="error" class="error" role="alert"></div>
+  <div id="busy-note" role="status" hidden></div>
   <div class="grid">
     <div class="conditions">
       <section class="card" aria-label="Release conditions">
@@ -380,10 +525,21 @@ ${shell}
           <p class="muted" id="requirements"></p>
         </div>
         <div id="${live ? 'trigger-list' : 'issues-list'}"></div>
-        ${live ? `<div class="guard">
+        <div class="guard">
           <button class="secondary" id="test-release-block">${icon('shield')} Verify release protection (403)</button>
           <p id="guard-result" class="guard-result" role="status"></p>
-        </div>` : ''}
+        </div>
+      </section>
+      <section class="card" id="triage-card" aria-label="Critical bug triage" hidden>
+        <div class="inner">
+          <h2 class="flex"><span class="symbol">${icon('shield')}</span>Critical bug triage</h2>
+          <p class="muted" id="triage-mapping-note"></p>
+        </div>
+        <div class="triage-actions">
+          <button type="button" class="primary" data-triage-mode="unowned">File unowned bug (bug + p1)</button>
+          <button type="button" class="secondary" data-triage-mode="owned">File owned bug (negative control)</button>
+        </div>
+        <div id="triage-list"></div>
       </section>
       <section class="card" id="history">
         <div class="inner"><h2 class="flex"><span class="symbol">${icon('history')}</span>Captain’s log</h2></div>
@@ -399,6 +555,7 @@ ${shell}
             <img class="friend turtle" src="${turtle}" data-reaction="Make the turtle wave" alt="">
             <div class="overline">${icon('flag')} Release state</div>
             <div id="state" data-testid="release-state"></div>
+            <span id="risk-badge" class="risk-pill" hidden>regression-risk</span>
           </div>
           <div class="pad">
             <p id="reason"></p>
@@ -408,25 +565,29 @@ ${shell}
               <h2 id="release-name"></h2>
               <div class="meta flex">${icon('lock')} Read-only · <span id="release-key"></span></div>
             </div>
+            <div class="ship-row">
+              <button type="button" class="secondary" id="ship-release-btn" hidden>Mark release shipped (Done)</button>
+            </div>
           </div>
         </div>
       </section>
       <section class="card pad tech">
         <div class="flex">
-          <h2>${live ? 'YouTrack Cloud' : 'Sandbox'} details</h2>
+          <h2>${destination} details</h2>
           <button class="secondary" id="${live ? 'refresh-btn' : 'refresh-readback'}">${icon('refresh')} Refresh state</button>
         </div>
         <p class="meta"><strong id="project"></strong> · <span id="board"></span></p>
-        <p class="muted">The ${live ? 'YouTrack' : 'sandbox'} workflow moves this release to <strong id="target"></strong> automatically.</p>
+        <p class="muted">The ${engineLabel} workflow moves this release to <strong id="target"></strong> automatically.</p>
         ${live ? '<p class="meta" id="host"></p>' : ''}
         <div class="actions">
           <a class="button" href="${api}/readback" target="_blank" rel="noopener">Readback JSON ${icon('arrow')}</a>
-          ${live ? `<a class="button" id="project-url" target="_blank" rel="noopener">Project (owner) ${icon('arrow')}</a>` : ''}
+          ${live ? `<a class="button" id="project-url" target="_blank" rel="noopener">${isGitHub ? 'Public GitHub issue' : 'Project (owner)'} ${icon('arrow')}</a>` : ''}
+          ${live && isGitHub ? `<a class="button" id="actions-url" target="_blank" rel="noopener">GitHub Actions ${icon('arrow')}</a>` : ''}
         </div>
-        ${!live ? '<details id="other-issues"><summary>Other imported issues</summary><div id="other-list"></div></details>' : ''}
+        ${!live && !isGitHub ? '<details id="other-issues"><summary>Other imported issues</summary><div id="other-list"></div></details>' : ''}
         <details>
           <summary>Inspect workflow and readback</summary>
-          <p class="meta">Issue.onChange · <span id="workflow"></span> · ${live ? 'YOUTRACK_LIVE' : 'LOCAL_SANDBOX_FIXTURE'}</p>
+          <p class="meta">${ruleEngineNote} · <span id="workflow"></span> · ${initialSnapshot.backendMode}</p>
           <pre id="${live ? 'readback-pre' : 'readback-json'}"></pre>
         </details>
       </section>

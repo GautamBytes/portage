@@ -9,11 +9,20 @@ import vm from 'node:vm';
 const execFileAsync = promisify(execFile);
 
 // Executes a compiled @jetbrains/youtrack-scripting-api Issue.onChange rule inside a sandboxed VM.
-export function compileOnChangeRuleInVm(ruleSource) {
+export function compileOnChangeRuleInVm(ruleSource, { resolveUser = null } = {}) {
   let registeredRule = null;
 
   const entities = {
     State: { fieldType: 'state[1]' },
+    User: {
+      fieldType: 'user[1]',
+      findByLogin(login) {
+        if (typeof resolveUser === 'function') {
+          return resolveUser(login);
+        }
+        return null;
+      }
+    },
     Issue: {
       onChange(definition) {
         registeredRule = definition;
@@ -384,15 +393,111 @@ export class YouTrackLiveDriver {
 
   async readIssue(issueIdReadable) {
     const res = await this.request(
-      `/api/issues/${issueIdReadable}?fields=id,idReadable,summary,customFields(name,value(name)),tags(name),links(direction,linkType(name,sourceToTarget,targetToSource),issues(idReadable,summary,customFields(name,value(name))))`
+      `/api/issues/${issueIdReadable}?fields=id,idReadable,summary,customFields(name,value(name,login)),tags(name),links(direction,linkType(name,sourceToTarget,targetToSource),issues(idReadable,summary,customFields(name,value(name))))`
     );
     if (!res.ok) {
       throw new Error(`Failed to read issue ${issueIdReadable}: HTTP ${res.status}`);
     }
     const stateField = (res.data.customFields || []).find((f) => f.name === 'State');
+    const assigneeField = (res.data.customFields || []).find((f) => f.name === 'Assignee');
     return {
       ...res.data,
-      stateName: stateField?.value?.name || null
+      stateName: stateField?.value?.name || null,
+      assigneeLogin: assigneeField?.value?.login || null
+    };
+  }
+
+  async ensureAssigneeFieldAndUsers(projectId) {
+    const existingFields = await this.request(
+      `/api/admin/projects/${projectId}/customFields?fields=id,field(id,name),bundle(id,name,aggregatedUsers(id,login,name))`
+    );
+    let assigneePcf = Array.isArray(existingFields.data)
+      ? existingFields.data.find((pcf) => pcf.field?.name === 'Assignee')
+      : null;
+
+    if (!assigneePcf) {
+      const cfList = await this.request(
+        '/api/admin/customFieldSettings/customFields?fields=id,name,fieldType(id)'
+      );
+      const assigneeField = Array.isArray(cfList.data)
+        ? cfList.data.find((f) => f.name === 'Assignee' && f.fieldType?.id === 'user[1]')
+        : null;
+      if (!assigneeField) {
+        throw new Error('Could not locate global Assignee custom field in YouTrack.');
+      }
+      const bundles = await this.request(
+        '/api/admin/customFieldSettings/bundles/user?fields=id,name,aggregatedUsers(id,login,name)'
+      );
+      const userBundle = Array.isArray(bundles.data) && bundles.data.length > 0 ? bundles.data[0] : null;
+      if (!userBundle) {
+        throw new Error('Could not locate a user bundle for Assignee in YouTrack.');
+      }
+      const attachRes = await this.request(
+        `/api/admin/projects/${projectId}/customFields?fields=id,field(name),bundle(id,name,aggregatedUsers(id,login,name))`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            $type: 'UserProjectCustomField',
+            field: { id: assigneeField.id, $type: 'CustomField' },
+            bundle: { id: userBundle.id, $type: 'UserBundle' },
+            canBeEmpty: true
+          })
+        }
+      );
+      if (!attachRes.ok) {
+        throw new Error(`Failed attaching Assignee field: HTTP ${attachRes.status} ${JSON.stringify(attachRes.data)}`);
+      }
+      assigneePcf = attachRes.data;
+    }
+
+    const users = assigneePcf?.bundle?.aggregatedUsers || [];
+    return {
+      pcf: assigneePcf,
+      assignableLogins: users.map((u) => u.login).filter(Boolean)
+    };
+  }
+
+  async createCriticalBugIssue({ projectId, summary, stateName = 'In Progress', tagNames = [], assigneeLogin = null }) {
+    const tagObjs = [];
+    for (const tagName of tagNames) {
+      const t = await this.ensureTag(tagName);
+      tagObjs.push({ id: t.id });
+    }
+    const customFields = [
+      {
+        name: 'State',
+        $type: 'StateIssueCustomField',
+        value: { name: stateName }
+      }
+    ];
+    if (assigneeLogin) {
+      customFields.push({
+        name: 'Assignee',
+        $type: 'SingleUserIssueCustomField',
+        value: { login: assigneeLogin }
+      });
+    }
+    const res = await this.request(
+      '/api/issues?fields=id,idReadable,summary,customFields(name,value(name,login)),tags(id,name)',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          project: { id: projectId },
+          summary,
+          customFields,
+          tags: tagObjs
+        })
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Failed creating critical bug issue "${summary}": HTTP ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    const stateField = (res.data.customFields || []).find((f) => f.name === 'State');
+    const assigneeField = (res.data.customFields || []).find((f) => f.name === 'Assignee');
+    return {
+      ...res.data,
+      stateName: stateField?.value?.name || null,
+      assigneeLogin: assigneeField?.value?.login || null
     };
   }
 
@@ -412,6 +517,19 @@ export class YouTrackLiveDriver {
     const stateNames = ['Backlog', 'In Progress', 'In Review', 'Ready', 'Done'];
     await this.ensureStateFieldAndBundle(project.id, shortName, stateNames);
     const gateTag = await this.ensureTag('portage-release-gate');
+    if (compiled.enableRegressionGuard) {
+      await this.ensureTag('regression-risk');
+    }
+    let assignableLogins = [me.data.login].filter(Boolean);
+    if (compiled.enableCriticalBugTriage) {
+      await this.ensureTag('bug');
+      await this.ensureTag('p1');
+      await this.ensureTag('triage:assigned');
+      const assigneeInfo = await this.ensureAssigneeFieldAndUsers(project.id);
+      if (assigneeInfo.assignableLogins.length > 0) {
+        assignableLogins = assigneeInfo.assignableLogins;
+      }
+    }
 
     const cardIdToIssue = new Map();
     const createdSubtasks = [];
@@ -426,7 +544,7 @@ export class YouTrackLiveDriver {
         tagIds: isTarget ? [gateTag.id] : []
       });
       cardIdToIssue.set(card.id, issue);
-      createdIssues.push({ ...issue, kind: isTarget ? 'release_card' : 'card' });
+      createdIssues.push({ ...issue, kind: isTarget ? 'release_card' : 'card', sourceCardId: card.id });
 
       for (const cl of card.checklists || []) {
         for (const item of cl.items || []) {
@@ -437,13 +555,14 @@ export class YouTrackLiveDriver {
           });
           await this.applyLinkCommand(sub.idReadable, `subtask of ${issue.idReadable}`);
           createdSubtasks.push(sub);
-          createdIssues.push({ ...sub, kind: 'subtask' });
+          createdIssues.push({ ...sub, kind: 'subtask', sourceCardId: item.id });
         }
       }
     }
 
     let dependencyLinks = 0;
     const blockerIssues = [];
+    const blockerIdSet = new Set();
     for (const card of commitPayload.cards) {
       const from = cardIdToIssue.get(card.id);
       if (!from) continue;
@@ -453,12 +572,20 @@ export class YouTrackLiveDriver {
           await this.applyLinkCommand(from.idReadable, `depends on ${to.idReadable}`);
           dependencyLinks += 1;
           blockerIssues.push(to);
+          blockerIdSet.add(to.idReadable);
         }
       }
     }
 
     const appInstall = await this.uploadAndAttachWorkflowApp(compiled, shortName);
     const releaseIssue = cardIdToIssue.get(commitPayload.ruleSpec.targetCardId);
+    const unrelatedDoneIssue = createdIssues.find(
+      (i) =>
+        i.kind === 'card' &&
+        i.idReadable !== releaseIssue.idReadable &&
+        !blockerIdSet.has(i.idReadable) &&
+        commitPayload.cards.find((c) => c.id === i.sourceCardId)?.listName === 'Done'
+    ) || null;
 
     return {
       workspaceId: project.id,
@@ -469,6 +596,9 @@ export class YouTrackLiveDriver {
       releaseIssueId: releaseIssue.idReadable,
       subtaskIds: createdSubtasks.map((s) => s.idReadable),
       blockerIds: blockerIssues.map((b) => b.idReadable),
+      unrelatedIssueIds: unrelatedDoneIssue ? [unrelatedDoneIssue.idReadable] : [],
+      assignableLogins,
+      defaultLeaderLogin: me.data.login || null,
       counts: {
         totalIssues: createdIssues.length,
         importedCards: commitPayload.cards.length,

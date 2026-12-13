@@ -8,8 +8,59 @@ import { setCorsHeaders, sendJson, readJsonBody } from '../../packages/contract/
 export function buildFlatBoardProposal(schemaMetadata) {
   const predicates = schemaMetadata?.userDeclaredRule?.predicates || ['all_review_items_complete'];
   const requiresBlocker = predicates.includes('linked_blocker_closed');
+  const hasRegressionGuard = Boolean(schemaMetadata?.optionalRules?.regressionGuard?.enabled) || predicates.includes('regression_guard_on_reopen');
+  const hasTriage = Boolean(schemaMetadata?.optionalRules?.criticalBugTriage?.enabled);
   const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
   const checklistItemCount = schemaMetadata?.targetCardShape?.reviewItemCount || 0;
+
+  const items = [
+    {
+      aspect: 'cards_and_lists',
+      label: 'Cards, lists, and labels',
+      disposition: 'Preserved',
+      detail: `${schemaMetadata?.boardStats?.cardCount ?? 0} cards and ${schemaMetadata?.boardStats?.listCount ?? 0} columns map 1:1.`
+    },
+    {
+      aspect: 'checklists',
+      label: `Review checklist (${checklistItemCount} items)`,
+      disposition: 'Translated',
+      detail: 'Flattened into plain markdown bullets inside card description; individual completion events are lost.'
+    },
+    {
+      aspect: 'linked_blocker',
+      label: 'Linked blocker relationship',
+      disposition: requiresBlocker ? 'Blocked' : 'Translated',
+      detail: requiresBlocker
+        ? 'FlatBoard stores card links only as static URLs and cannot query linked blocker state.'
+        : 'Converted to a plain URL reference in description.'
+    },
+    {
+      aspect: 'user_rule',
+      label: `Native rule (-> ${targetState})`,
+      disposition: 'Blocked',
+      detail: requiresBlocker
+        ? `Cannot enforce "all review items complete AND linked blocker closed -> ${targetState}" natively. Cards would stay in In Review forever without manual moves.`
+        : `Cannot enforce "all review items complete -> ${targetState}" natively. No destination-side automation exists.`
+    }
+  ];
+
+  if (hasRegressionGuard) {
+    items.push({
+      aspect: 'regression_guard',
+      label: 'Release regression guard',
+      disposition: 'Blocked',
+      detail: 'FlatBoard cannot watch reopened prerequisites or demote a Ready release back to In Review with regression-risk.'
+    });
+  }
+
+  if (hasTriage) {
+    items.push({
+      aspect: 'critical_bug_triage',
+      label: 'Critical bug triage',
+      disposition: 'Blocked',
+      detail: 'FlatBoard has no automated owner triage rule and cannot assign unowned critical bugs or enforce fail-closed owner mappings.'
+    });
+  }
 
   return {
     destinationId: 'flatboard-lite',
@@ -18,38 +69,9 @@ export function buildFlatBoardProposal(schemaMetadata) {
     status: 'BLOCKED',
     canApproveCommit: false,
     summary:
-      'FlatBoard Lite imports cards and labels but has no native issue-change workflow engine. Your release readiness rule cannot run after import.',
-    items: [
-      {
-        aspect: 'cards_and_lists',
-        label: 'Cards, lists, and labels',
-        disposition: 'Preserved',
-        detail: `${schemaMetadata?.boardStats?.cardCount ?? 0} cards and ${schemaMetadata?.boardStats?.listCount ?? 0} columns map 1:1.`
-      },
-      {
-        aspect: 'checklists',
-        label: `Review checklist (${checklistItemCount} items)`,
-        disposition: 'Translated',
-        detail: 'Flattened into plain markdown bullets inside card description; individual completion events are lost.'
-      },
-      {
-        aspect: 'linked_blocker',
-        label: 'Linked blocker relationship',
-        disposition: requiresBlocker ? 'Blocked' : 'Translated',
-        detail: requiresBlocker
-          ? 'FlatBoard stores card links only as static URLs and cannot query linked blocker state.'
-          : 'Converted to a plain URL reference in description.'
-      },
-      {
-        aspect: 'user_rule',
-        label: `Native rule (-> ${targetState})`,
-        disposition: 'Blocked',
-        detail: requiresBlocker
-          ? `Cannot enforce "all review items complete AND linked blocker closed -> ${targetState}" natively. Cards would stay in In Review forever without manual moves.`
-          : `Cannot enforce "all review items complete -> ${targetState}" natively. No destination-side automation exists.`
-      }
-    ],
-    consequence: `Refused: FlatBoard Lite would preserve all ${schemaMetadata?.boardStats?.cardCount ?? 0} cards, but your ${targetState} release gate would silently stop working after migration.`
+      'FlatBoard Lite imports cards and labels but has no native issue-change workflow engine. Your declared workflow rules cannot run after import.',
+    items,
+    consequence: `Refused: FlatBoard Lite would preserve all ${schemaMetadata?.boardStats?.cardCount ?? 0} cards, but your declared ${targetState} workflow rules would silently stop working after migration.`
   };
 }
 

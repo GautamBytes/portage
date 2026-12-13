@@ -37,7 +37,7 @@
         "contract_version": { "const": "1.0.0" },
         "destination_id": { "type": "string" },
         "backend_mode": {
-          "enum": ["YOUTRACK_LIVE", "LOCAL_SANDBOX_FIXTURE", "REJECTOR_ONLY", "EXTERNAL_NATIVE"]
+          "enum": ["YOUTRACK_LIVE", "GITHUB_LIVE", "LOCAL_SANDBOX_FIXTURE", "REJECTOR_ONLY", "EXTERNAL_NATIVE"]
         },
         "capabilities": {
           "type": "object",
@@ -45,7 +45,9 @@
           "properties": {
             "subtasks": { "type": "boolean" },
             "dependency_links": { "type": "boolean" },
-            "native_rules": { "type": "boolean" }
+            "native_rules": { "type": "boolean" },
+            "regression_guard": { "type": "boolean" },
+            "critical_bug_triage": { "type": "boolean" }
           }
         },
         "endpoints": {

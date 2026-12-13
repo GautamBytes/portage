@@ -35,6 +35,8 @@ export function normalizeManifestUrl(inputUrl) {
 function buildLocalSchemaBrief(schemaMetadata) {
   const predicates = schemaMetadata?.userDeclaredRule?.predicates || [];
   const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
+  const hasRegression = Boolean(schemaMetadata?.optionalRules?.regressionGuard?.enabled) || predicates.includes('regression_guard_on_reopen');
+  const hasTriage = Boolean(schemaMetadata?.optionalRules?.criticalBugTriage?.enabled);
   return {
     routerMode: 'deterministic_in_browser_no_key',
     privacyVerified: true,
@@ -42,13 +44,15 @@ function buildLocalSchemaBrief(schemaMetadata) {
       requiredCapabilities: [
         'subtasks_or_checklist_events',
         ...(predicates.includes('linked_blocker_closed') ? ['dependency_links'] : []),
-        'native_state_transition_rule'
+        'native_state_transition_rule',
+        ...(hasRegression ? ['regression_guard_on_reopen'] : []),
+        ...(hasTriage ? ['critical_bug_triage_fail_closed'] : [])
       ],
       targetState,
       predicates,
       guidance: predicates.includes('linked_blocker_closed')
-        ? 'Require destination peer to map checklist items to trackable subtasks, preserve blocker dependency, and install a native rule firing only when all subtasks AND the blocker close.'
-        : 'Require destination peer to map checklist items to trackable subtasks and install a native rule firing when all subtasks close.'
+        ? 'Require destination peer to map checklist items to trackable subtasks, preserve blocker dependency, and install native rules enforcing every enabled safeguard.'
+        : 'Require destination peer to map checklist items to trackable subtasks and install native rules enforcing every enabled safeguard.'
     }
   };
 }
@@ -85,49 +89,68 @@ function evaluateStaticDeclarativePeer(peer, schemaMetadata) {
   const caps = adapter.capabilities || {};
   const predicates = schemaMetadata?.userDeclaredRule?.predicates || ['all_review_items_complete'];
   const requiresBlocker = predicates.includes('linked_blocker_closed');
+  const hasRegression = Boolean(schemaMetadata?.optionalRules?.regressionGuard?.enabled) || predicates.includes('regression_guard_on_reopen');
+  const hasTriage = Boolean(schemaMetadata?.optionalRules?.criticalBugTriage?.enabled);
   const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
   const reviewCount = schemaMetadata?.targetCardShape?.reviewItemCount || 0;
   const cardCount = schemaMetadata?.boardStats?.cardCount ?? 0;
   const listCount = schemaMetadata?.boardStats?.listCount ?? 0;
 
   if (!caps.native_rules) {
+    const blockedItems = [
+      {
+        aspect: 'cards_and_lists',
+        label: 'Cards, lists, and labels',
+        disposition: 'Preserved',
+        detail: `${cardCount} cards and ${listCount} columns map 1:1.`
+      },
+      {
+        aspect: 'checklists',
+        label: `Review checklist (${reviewCount} items)`,
+        disposition: 'Translated',
+        detail: 'Flattened into plain markdown bullets inside card description; individual completion events are lost.'
+      },
+      {
+        aspect: 'linked_blocker',
+        label: 'Linked blocker relationship',
+        disposition: requiresBlocker ? 'Blocked' : 'Translated',
+        detail: requiresBlocker
+          ? 'Destination stores card links only as static URLs and cannot query linked blocker state.'
+          : 'Converted to a plain URL reference in description.'
+      },
+      {
+        aspect: 'user_rule',
+        label: `Native rule (-> ${targetState})`,
+        disposition: 'Blocked',
+        detail: requiresBlocker
+          ? `Cannot enforce "all review items complete AND linked blocker closed -> ${targetState}" natively. Cards would stay in In Review forever without manual moves.`
+          : `Cannot enforce "all review items complete -> ${targetState}" natively.`
+      }
+    ];
+    if (hasRegression) {
+      blockedItems.push({
+        aspect: 'regression_guard',
+        label: 'Release regression guard',
+        disposition: 'Blocked',
+        detail: 'Cannot detect reopened prerequisites or return Ready to In Review with regression-risk.'
+      });
+    }
+    if (hasTriage) {
+      blockedItems.push({
+        aspect: 'critical_bug_triage',
+        label: 'Critical bug triage',
+        disposition: 'Blocked',
+        detail: 'No native assignee triage engine; cannot assign unowned critical bugs or fail closed on unmapped roles.'
+      });
+    }
     return {
       destinationId: adapter.destination_id,
       destinationName: peer.manifest.brand.name,
       backendMode: adapter.backend_mode || 'REJECTOR_ONLY',
       status: 'BLOCKED',
       canApproveCommit: false,
-      items: [
-        {
-          aspect: 'cards_and_lists',
-          label: 'Cards, lists, and labels',
-          disposition: 'Preserved',
-          detail: `${cardCount} cards and ${listCount} columns map 1:1.`
-        },
-        {
-          aspect: 'checklists',
-          label: `Review checklist (${reviewCount} items)`,
-          disposition: 'Translated',
-          detail: 'Flattened into plain markdown bullets inside card description; individual completion events are lost.'
-        },
-        {
-          aspect: 'linked_blocker',
-          label: 'Linked blocker relationship',
-          disposition: requiresBlocker ? 'Blocked' : 'Translated',
-          detail: requiresBlocker
-            ? 'Destination stores card links only as static URLs and cannot query linked blocker state.'
-            : 'Converted to a plain URL reference in description.'
-        },
-        {
-          aspect: 'user_rule',
-          label: `Native rule (-> ${targetState})`,
-          disposition: 'Blocked',
-          detail: requiresBlocker
-            ? `Cannot enforce "all review items complete AND linked blocker closed -> ${targetState}" natively. Cards would stay in In Review forever without manual moves.`
-            : `Cannot enforce "all review items complete -> ${targetState}" natively.`
-        }
-      ],
-      consequence: `Refused: ${peer.manifest.brand.name} would preserve all ${cardCount} cards, but your ${targetState} release gate would silently stop working after migration.`
+      items: blockedItems,
+      consequence: `Refused: ${peer.manifest.brand.name} would preserve all ${cardCount} cards, but your ${targetState} workflow rules would silently stop working after migration.`
     };
   }
 

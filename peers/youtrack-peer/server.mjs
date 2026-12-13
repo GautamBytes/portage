@@ -13,65 +13,126 @@ import { renderBoundedYouTrackProofPage } from './proof-view.mjs';
 
 const ALLOWED_TRIGGER_STATES = new Set(['Done', 'In Progress']);
 
-export function buildYouTrackProposal(schemaMetadata, backendMode) {
+export function resolveYouTrackTriageOwner(targetRole, { backendMode, configuredLogin = '' } = {}) {
+  const cleanRole = String(targetRole || '').trim().toLowerCase();
+  if (!cleanRole) return null;
+  if (cleanRole === 'oncall-triage') {
+    if (configuredLogin && configuredLogin.trim()) return configuredLogin.trim();
+    return backendMode === 'YOUTRACK_LIVE' ? 'portage-adapter' : 'portage-triage';
+  }
+  // Fail closed for any unmapped role.
+  return null;
+}
+
+export function buildYouTrackProposal(schemaMetadata, backendMode, { configuredTriageLogin = '' } = {}) {
   const predicates = schemaMetadata?.userDeclaredRule?.predicates || ['all_review_items_complete'];
   const requiresBlocker = predicates.includes('linked_blocker_closed');
   const targetState = schemaMetadata?.userDeclaredRule?.action?.targetState || 'Ready';
+  const reviewState = schemaMetadata?.userDeclaredRule?.reviewState || 'In Review';
+  const closedState = schemaMetadata?.userDeclaredRule?.closedState || 'Done';
   const reviewCount = schemaMetadata?.targetCardShape?.reviewItemCount || 0;
+  const regressionGuard = schemaMetadata?.optionalRules?.regressionGuard?.enabled
+    ? schemaMetadata.optionalRules.regressionGuard
+    : predicates.includes('regression_guard_on_reopen')
+      ? { enabled: true, revertToState: reviewState, riskTag: 'regression-risk', preserveDone: true }
+      : null;
+  const triageRule = schemaMetadata?.optionalRules?.criticalBugTriage?.enabled
+    ? schemaMetadata.optionalRules.criticalBugTriage
+    : null;
 
-  const compiled = compileYouTrackWorkflow({
-    targetListName: targetState,
-    closedListName: schemaMetadata?.userDeclaredRule?.closedState || 'Done',
-    requireLinkedBlockerClosed: requiresBlocker
-  });
+  const mappedTriageLogin = triageRule
+    ? resolveYouTrackTriageOwner(triageRule.targetRole, { backendMode, configuredLogin: configuredTriageLogin })
+    : null;
+  const triageBlocked = Boolean(triageRule && !mappedTriageLogin);
 
+  const compiled = compileYouTrackWorkflow(
+    {
+      targetListName: targetState,
+      reviewListName: reviewState,
+      closedListName: closedState,
+      requireLinkedBlockerClosed: requiresBlocker,
+      regressionGuard,
+      criticalBugTriage: triageRule
+    },
+    { mappedTriageLogin }
+  );
+
+  const items = [
+    {
+      aspect: 'cards_and_lists',
+      label: 'Cards, states, and labels',
+      disposition: 'Preserved',
+      detail: `${schemaMetadata?.boardStats?.cardCount ?? 0} cards and ${schemaMetadata?.boardStats?.listCount ?? 0} workflow states preserved in an isolated workspace.`
+    },
+    {
+      aspect: 'checklists',
+      label: `Review checklist (${reviewCount} items)`,
+      disposition: 'Translated',
+      detail: 'Each review checklist item becomes a native YouTrack subtask linked via "subtask of" so closing each item fires an Issue.onChange event.'
+    },
+    {
+      aspect: 'linked_blocker',
+      label: 'Linked blocker relationship',
+      disposition: requiresBlocker ? 'Translated' : 'Preserved',
+      detail: requiresBlocker
+        ? 'Trello card URL attachment becomes a native "depends on" dependency link; closing to State=Done satisfies the release gate.'
+        : 'Preserved as a native "depends on" issue link (not gating Ready unless enabled).'
+    },
+    {
+      aspect: 'user_rule',
+      label: `Native workflow rule (-> ${targetState})`,
+      disposition: 'Preserved',
+      detail: `Compiled ${compiled.workflowName} (${compiled.ruleFilename}, sha256 ${compiled.sha256.slice(0, 12)}) to run natively on YouTrack after Portage closes.`
+    }
+  ];
+
+  if (regressionGuard) {
+    items.push({
+      aspect: 'regression_guard',
+      label: 'Release regression guard',
+      disposition: 'Preserved',
+      detail: `Reopening a real subtask or blocker moves a ${targetState} release back to ${reviewState} and adds "${regressionGuard.riskTag || 'regression-risk'}". Unrelated reopens stay ${targetState} and shipped ${closedState} stays ${closedState}.`
+    });
+  }
+
+  if (triageRule) {
+    items.push({
+      aspect: 'critical_bug_triage',
+      label: 'Critical bug triage',
+      disposition: triageBlocked ? 'Blocked' : 'Translated',
+      detail: triageBlocked
+        ? `Fail closed: role "${triageRule.targetRole}" has no valid YouTrack Assignee mapping. Refusing to invent an owner.`
+        : `Unowned ${(triageRule.triggerLabels || ['bug', 'p1']).join(' + ')} bugs auto-assign to valid YouTrack user "${mappedTriageLogin}" while preserving existing owners.`
+    });
+  }
+
+  const canApproveCommit = !triageBlocked;
   return {
     destinationId: 'youtrack-native-peer',
     destinationName: 'YouTrack Native Workflow Peer',
     backendMode,
-    status: 'READY_FOR_APPROVAL',
-    canApproveCommit: true,
-    summary: requiresBlocker
-      ? `Translates ${reviewCount} review checklist items into native subtasks, links the blocker with "depends on", and installs a native Issue.onChange workflow moving the release issue to ${targetState} only when all subtasks AND the blocker are Done.`
-      : `Translates ${reviewCount} review checklist items into native subtasks and installs a native Issue.onChange workflow moving the release issue to ${targetState} when all subtasks are Done.`,
-    items: [
-      {
-        aspect: 'cards_and_lists',
-        label: 'Cards, states, and labels',
-        disposition: 'Preserved',
-        detail: `${schemaMetadata?.boardStats?.cardCount ?? 0} cards and ${schemaMetadata?.boardStats?.listCount ?? 0} workflow states preserved in an isolated workspace.`
-      },
-      {
-        aspect: 'checklists',
-        label: `Review checklist (${reviewCount} items)`,
-        disposition: 'Translated',
-        detail: `Each review checklist item becomes a native YouTrack subtask linked via "subtask of" so closing each item fires an Issue.onChange event.`
-      },
-      {
-        aspect: 'linked_blocker',
-        label: 'Linked blocker relationship',
-        disposition: requiresBlocker ? 'Translated' : 'Preserved',
-        detail: requiresBlocker
-          ? 'Trello card URL attachment becomes a native "depends on" dependency link evaluated by the destination workflow.'
-          : 'Preserved as a native "depends on" issue link (not gating Ready unless enabled).'
-      },
-      {
-        aspect: 'user_rule',
-        label: `Native workflow rule (-> ${targetState})`,
-        disposition: 'Preserved',
-        detail: `Compiled ${compiled.workflowName} (${compiled.ruleFilename}, sha256 ${compiled.sha256.slice(0, 12)}) to run natively on the destination backend after Portage closes.`
-      }
-    ],
+    status: canApproveCommit ? 'READY_FOR_APPROVAL' : 'BLOCKED',
+    canApproveCommit,
+    summary: triageBlocked
+      ? `Blocked: Critical bug triage role "${triageRule.targetRole}" has no mapped YouTrack Assignee. Portage fails closed instead of guessing an owner.`
+      : requiresBlocker
+        ? `Translates ${reviewCount} review items into native subtasks, links the blocker via "depends on", and installs a native Issue.onChange workflow on YouTrack.`
+        : `Translates ${reviewCount} review items into native subtasks and installs a native Issue.onChange workflow on YouTrack.`,
+    items,
     compiledArtifact: {
       workflowName: compiled.workflowName,
       ruleFilename: compiled.ruleFilename,
       sha256: compiled.sha256,
       zipByteLength: compiled.zipByteLength,
       requireLinkedBlockerClosed: compiled.requireLinkedBlockerClosed,
+      enableRegressionGuard: compiled.enableRegressionGuard,
+      enableCriticalBugTriage: compiled.enableCriticalBugTriage,
+      mappedTriageLogin,
       ruleSourcePreview: compiled.ruleSource
     },
-    consequence:
-      backendMode === 'LOCAL_SANDBOX_FIXTURE'
+    consequence: triageBlocked
+      ? `Refused: YouTrack has no valid Assignee mapping for "${triageRule.targetRole}". Choose a mapped triage role or disable Critical bug triage.`
+      : backendMode === 'LOCAL_SANDBOX_FIXTURE'
         ? 'Approved commit creates an isolated local sandbox workspace executing the compiled YouTrack JS workflow natively, then freezes Portage’s import session to read-only.'
         : 'Approved commit creates an isolated live JetBrains YouTrack project, uploads and attaches the native workflow app via youtrack-app CLI, opens a bounded high-entropy proof view without enabling global guest access, and freezes Portage’s import session to read-only.'
   };
@@ -108,6 +169,7 @@ export function createYouTrackPeerServer({
   referenceDestinationUrl = process.env.REFERENCE_DESTINATION_URL || 'http://127.0.0.1:4103',
   youtrackUrl = process.env.YOUTRACK_URL || '',
   youtrackToken = process.env.YOUTRACK_TOKEN || '',
+  youtrackTriageLogin = process.env.YOUTRACK_TRIAGE_LOGIN || '',
   backendMode = process.env.YOUTRACK_URL && process.env.YOUTRACK_TOKEN
     ? 'YOUTRACK_LIVE'
     : 'LOCAL_SANDBOX_FIXTURE'
@@ -133,15 +195,22 @@ export function createYouTrackPeerServer({
   }
 
   async function readLiveProofSnapshot(proofRecord) {
-    const [releaseIssue, ...triggerIssues] = await Promise.all([
+    const [releaseIssue, ...restIssues] = await Promise.all([
       liveDriver.readIssue(proofRecord.releaseIssueId),
       ...proofRecord.subtaskIds.map((id) => liveDriver.readIssue(id)),
-      ...proofRecord.blockerIds.map((id) => liveDriver.readIssue(id))
+      ...proofRecord.blockerIds.map((id) => liveDriver.readIssue(id)),
+      ...(proofRecord.unrelatedIds || []).map((id) => liveDriver.readIssue(id)),
+      ...(proofRecord.triageIssueIds || []).map((id) => liveDriver.readIssue(id))
     ]);
 
     const subCount = proofRecord.subtaskIds.length;
-    const subtaskIssues = triggerIssues.slice(0, subCount);
-    const blockerIssues = triggerIssues.slice(subCount);
+    const blkCount = proofRecord.blockerIds.length;
+    const unrelCount = (proofRecord.unrelatedIds || []).length;
+
+    const subtaskIssues = restIssues.slice(0, subCount);
+    const blockerIssues = restIssues.slice(subCount, subCount + blkCount);
+    const unrelatedIssues = restIssues.slice(subCount + blkCount, subCount + blkCount + unrelCount);
+    const triageIssues = restIssues.slice(subCount + blkCount + unrelCount);
 
     const verifiedLinks = (releaseIssue.links || [])
       .filter((l) => Array.isArray(l.issues) && l.issues.length > 0)
@@ -166,6 +235,9 @@ export function createYouTrackPeerServer({
         workflowName: proofRecord.workflowName,
         sha256: proofRecord.workflowSha256,
         requireLinkedBlockerClosed: proofRecord.requireLinkedBlockerClosed,
+        enableRegressionGuard: proofRecord.enableRegressionGuard,
+        enableCriticalBugTriage: proofRecord.enableCriticalBugTriage,
+        mappedTriageLogin: proofRecord.mappedTriageLogin,
         targetState: proofRecord.targetState
       },
       counts: proofRecord.counts,
@@ -185,8 +257,21 @@ export function createYouTrackPeerServer({
           id: b.idReadable,
           summary: b.summary,
           state: b.stateName
+        })),
+        unrelatedStates: unrelatedIssues.map((u) => ({
+          id: u.idReadable,
+          summary: u.summary,
+          state: u.stateName
         }))
       },
+      triageIssues: triageIssues.map((t) => ({
+        id: t.idReadable,
+        summary: t.summary,
+        state: t.stateName,
+        tags: (t.tags || []).map((tg) => tg.name),
+        assignee: t.assigneeLogin || null,
+        initialAssignee: proofRecord.triageMeta?.get(t.idReadable)?.initialAssignee || null
+      })),
       triggerHistory: proofRecord.triggerHistory
     };
   }
@@ -223,7 +308,7 @@ export function createYouTrackPeerServer({
         profile: WWAW_PROFILE_02,
         brand: {
           name: 'YouTrack Native Workflow Peer',
-          tagline: 'Separately hosted destination peer compiling subtasks, dependencies, and native Issue.onChange rules',
+          tagline: 'Separately hosted destination peer compiling subtasks, dependencies, regression guard, and triage rules',
           origin,
           role: 'destination-peer'
         },
@@ -233,7 +318,7 @@ export function createYouTrackPeerServer({
             front_man: 'youtrack_behavior_compiler',
             hocon: './youtrack-peer.network.json',
             description:
-              'Proposes subtask and dependency mappings from schema metadata and compiles native Issue.onChange rules.'
+              'Proposes subtask, dependency, regression guard, and triage mappings from schema metadata and compiles native Issue.onChange rules.'
           }
         ],
         peer_policy: 'open',
@@ -244,7 +329,9 @@ export function createYouTrackPeerServer({
           capabilities: {
             subtasks: true,
             dependency_links: true,
-            native_rules: true
+            native_rules: true,
+            regression_guard: true,
+            critical_bug_triage: true
           },
           endpoints: {
             propose: '/api/adapter/propose',
@@ -264,7 +351,7 @@ export function createYouTrackPeerServer({
           {
             name: 'youtrack_behavior_compiler',
             instructions:
-              'Accept schema-only Portage metadata. Propose translating review checklists to subtasks, blocker links to depends-on dependencies, and compiling a native Issue.onChange rule. Never execute writes without explicit approval.',
+              'Accept schema-only Portage metadata. Propose translating review checklists to subtasks, blocker links to depends-on dependencies, and compiling native Issue.onChange rules (release gate, regression guard, critical bug triage). Fail closed on unmapped triage roles.',
             tools: ['compile_youtrack_workflow', 'commit_isolated_workspace']
           },
           {
@@ -284,7 +371,9 @@ export function createYouTrackPeerServer({
       try {
         const body = await readJsonBody(req);
         const schemaMetadata = body.schemaMetadata || body;
-        const proposal = buildYouTrackProposal(schemaMetadata, backendMode);
+        const proposal = buildYouTrackProposal(schemaMetadata, backendMode, {
+          configuredTriageLogin: youtrackTriageLogin
+        });
         const sessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
         const session = new ImportSession(sessionId);
         session.markNegotiated(origin, proposal.compiledArtifact.sha256);
@@ -324,8 +413,22 @@ export function createYouTrackPeerServer({
           return;
         }
 
+        const triageRule = body.commitPayload.ruleSpec.criticalBugTriage;
+        const mappedTriageLogin = triageRule?.enabled
+          ? resolveYouTrackTriageOwner(triageRule.targetRole, {
+              backendMode,
+              configuredLogin: youtrackTriageLogin
+            })
+          : null;
+        if (triageRule?.enabled && !mappedTriageLogin) {
+          sendJson(res, 422, {
+            error: `Fail closed: role "${triageRule.targetRole}" has no valid YouTrack Assignee mapping.`
+          });
+          return;
+        }
+
         session.approve();
-        const compiled = compileYouTrackWorkflow(body.commitPayload.ruleSpec);
+        const compiled = compileYouTrackWorkflow(body.commitPayload.ruleSpec, { mappedTriageLogin });
 
         let commitReceipt;
         if (backendMode === 'YOUTRACK_LIVE' && liveDriver) {
@@ -334,7 +437,11 @@ export function createYouTrackPeerServer({
           createdLiveProjects.push({ projectId: live.workspaceId, createdAtMs: Date.now() });
 
           const proofToken = crypto.randomBytes(24).toString('base64url');
-          const allowedTriggerIds = new Set([...live.subtaskIds, ...live.blockerIds]);
+          const allowedTriggerIds = new Set([
+            ...live.subtaskIds,
+            ...live.blockerIds,
+            ...(live.unrelatedIssueIds || [])
+          ]);
           if (proofSessions.size >= 200) {
             const oldestKey = proofSessions.keys().next().value;
             if (oldestKey) proofSessions.delete(oldestKey);
@@ -348,12 +455,21 @@ export function createYouTrackPeerServer({
             releaseIssueId: live.releaseIssueId,
             subtaskIds: live.subtaskIds,
             blockerIds: live.blockerIds,
+            unrelatedIds: live.unrelatedIssueIds || [],
             allowedTriggerIds,
+            assignableLogins: live.assignableLogins || [],
+            defaultLeaderLogin: live.defaultLeaderLogin || null,
             counts: live.counts,
             workflowName: compiled.workflowName,
             workflowSha256: compiled.sha256,
             requireLinkedBlockerClosed: compiled.requireLinkedBlockerClosed,
+            enableRegressionGuard: compiled.enableRegressionGuard,
+            enableCriticalBugTriage: compiled.enableCriticalBugTriage,
+            triageLabels: triageRule?.triggerLabels || ['bug', 'p1'],
+            mappedTriageLogin: compiled.mappedTriageLogin,
             targetState: compiled.targetState,
+            triageIssueIds: [],
+            triageMeta: new Map(),
             triggerHistory: []
           });
 
@@ -374,6 +490,9 @@ export function createYouTrackPeerServer({
               workflowName: compiled.workflowName,
               sha256: compiled.sha256,
               requireLinkedBlockerClosed: compiled.requireLinkedBlockerClosed,
+              enableRegressionGuard: compiled.enableRegressionGuard,
+              enableCriticalBugTriage: compiled.enableCriticalBugTriage,
+              mappedTriageLogin: compiled.mappedTriageLogin,
               targetState: compiled.targetState,
               requirementErrors: live.appInstall.requirementErrors
             },
@@ -382,6 +501,7 @@ export function createYouTrackPeerServer({
               id: live.releaseIssueId,
               subtaskIds: live.subtaskIds,
               blockerIds: live.blockerIds,
+              unrelatedIds: live.unrelatedIssueIds || [],
               state: 'In Review'
             },
             writeEndpointForFreezeTest: `${origin}/api/adapter/sessions/${sessionId}/write`
@@ -397,6 +517,7 @@ export function createYouTrackPeerServer({
               workflow: {
                 workflowName: compiled.workflowName,
                 sha256: compiled.sha256,
+                mappedTriageLogin: compiled.mappedTriageLogin,
                 ruleSource: compiled.ruleSource
               }
             })
@@ -447,14 +568,6 @@ export function createYouTrackPeerServer({
           200,
           renderBoundedYouTrackProofPage({
             proofToken: record.proofToken,
-            projectShortName: record.projectShortName,
-            youtrackHost: liveDriver.baseUrl,
-            youtrackProjectUrl: record.youtrackProjectUrl,
-            boardName: record.boardName,
-            workflowName: record.workflowName,
-            workflowSha256: record.workflowSha256,
-            requireLinkedBlockerClosed: record.requireLinkedBlockerClosed,
-            targetState: record.targetState,
             initialSnapshot: snapshot
           })
         );
@@ -481,7 +594,7 @@ export function createYouTrackPeerServer({
       return;
     }
 
-    // Bounded fixture trigger endpoint: strictly allowlists ONLY the 2 subtasks + 1 blocker, never release card or arbitrary IDs.
+    // Bounded fixture trigger endpoint: strictly allowlists ONLY fixture subtasks, blocker, and unrelated control; never release card.
     const proofTriggerMatch = url.pathname.match(/^\/api\/proof\/([A-Za-z0-9_-]{24,64})\/trigger$/);
     if (req.method === 'POST' && proofTriggerMatch) {
       const limit = triggerRateLimit(req);
@@ -520,6 +633,122 @@ export function createYouTrackPeerServer({
           roundTripMs,
           snapshot
         });
+      } catch (err) {
+        sendJson(res, err.statusCode || 502, { error: err.message });
+      }
+      return;
+    }
+
+    // Bounded ship endpoint: only marks release Done AFTER native workflow has already moved it to Ready.
+    const proofShipMatch = url.pathname.match(/^\/api\/proof\/([A-Za-z0-9_-]{24,64})\/ship$/);
+    if (req.method === 'POST' && proofShipMatch) {
+      const limit = triggerRateLimit(req);
+      if (!limit.allowed) {
+        sendJson(res, 429, { error: 'Trigger rate limit exceeded.', retryAfterSeconds: limit.retryAfterSeconds });
+        return;
+      }
+      const record = proofSessions.get(proofShipMatch[1]);
+      if (!record || !liveDriver) {
+        sendJson(res, 404, { error: 'Proof session not found.' });
+        return;
+      }
+      try {
+        const current = await liveDriver.readIssue(record.releaseIssueId);
+        if (current.stateName !== record.targetState) {
+          sendJson(res, 409, {
+            error: `Release ${record.releaseIssueId} must reach "${record.targetState}" natively before marking shipped Done.`
+          });
+          return;
+        }
+        const t0 = performance.now();
+        await liveDriver.setIssueState(record.releaseIssueId, 'Done');
+        const snapshot = await readLiveProofSnapshot(record);
+        const roundTripMs = Number((performance.now() - t0).toFixed(2));
+        record.triggerHistory.push({
+          issueId: record.releaseIssueId,
+          setState: 'Done (shipped)',
+          observedReleaseState: snapshot.releaseCard.state,
+          roundTripMs,
+          timestamp: new Date().toISOString()
+        });
+        sendJson(res, 200, { ok: true, roundTripMs, snapshot });
+      } catch (err) {
+        sendJson(res, err.statusCode || 502, { error: err.message });
+      }
+      return;
+    }
+
+    // Bounded synthetic critical-bug triage trigger endpoint (unowned, pre-owned negative control, or replay).
+    const proofTriageMatch = url.pathname.match(/^\/api\/proof\/([A-Za-z0-9_-]{24,64})\/triage$/);
+    if (req.method === 'POST' && proofTriageMatch) {
+      const limit = triggerRateLimit(req);
+      if (!limit.allowed) {
+        sendJson(res, 429, { error: 'Trigger rate limit exceeded.', retryAfterSeconds: limit.retryAfterSeconds });
+        return;
+      }
+      const record = proofSessions.get(proofTriageMatch[1]);
+      if (!record || !liveDriver) {
+        sendJson(res, 404, { error: 'Proof session not found.' });
+        return;
+      }
+      if (!record.enableCriticalBugTriage) {
+        sendJson(res, 400, { error: 'Critical bug triage is not enabled on this workspace.' });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const mode = String(body.mode || 'unowned');
+        if (!['unowned', 'owned', 'replay'].includes(mode)) {
+          sendJson(res, 400, { error: 'Triage mode must be "unowned", "owned", or "replay".' });
+          return;
+        }
+        const t0 = performance.now();
+        if (mode === 'replay') {
+          const targetId = String(body.issueId || '');
+          if (!record.triageIssueIds.includes(targetId)) {
+            sendJson(res, 403, { error: 'Replay is restricted to triage issues in this workspace.' });
+            return;
+          }
+          await liveDriver.setIssueState(targetId, 'In Progress');
+          const snapshot = await readLiveProofSnapshot(record);
+          const roundTripMs = Number((performance.now() - t0).toFixed(2));
+          record.triggerHistory.push({
+            issueId: targetId,
+            setState: 'Triage replay',
+            observedReleaseState: snapshot.releaseCard.state,
+            roundTripMs,
+            timestamp: new Date().toISOString()
+          });
+          sendJson(res, 200, { ok: true, issueId: targetId, roundTripMs, snapshot });
+          return;
+        }
+        if (record.triageIssueIds.length >= 4) {
+          sendJson(res, 429, { error: 'Maximum synthetic triage fixture issues reached for this workspace.' });
+          return;
+        }
+        const distinctOther = (record.assignableLogins || []).find((l) => l !== record.mappedTriageLogin) || null;
+        const preOwnedLogin = mode === 'owned' ? (distinctOther || record.defaultLeaderLogin || record.mappedTriageLogin) : null;
+        const created = await liveDriver.createCriticalBugIssue({
+          projectId: record.projectId,
+          summary: mode === 'owned'
+            ? 'Payment retry timeout on SEPA debit (already owned)'
+            : 'Checkout 500 on EUR webhook retry (unowned)',
+          stateName: 'In Progress',
+          tagNames: record.triageLabels,
+          assigneeLogin: preOwnedLogin
+        });
+        record.triageIssueIds.push(created.idReadable);
+        record.triageMeta.set(created.idReadable, { initialAssignee: preOwnedLogin });
+        const snapshot = await readLiveProofSnapshot(record);
+        const roundTripMs = Number((performance.now() - t0).toFixed(2));
+        record.triggerHistory.push({
+          issueId: created.idReadable,
+          setState: mode === 'owned' ? `Bug filed (owned: ${preOwnedLogin})` : 'Bug filed (unowned)',
+          observedReleaseState: snapshot.releaseCard.state,
+          roundTripMs,
+          timestamp: new Date().toISOString()
+        });
+        sendJson(res, 200, { ok: true, issueId: created.idReadable, roundTripMs, snapshot });
       } catch (err) {
         sendJson(res, err.statusCode || 502, { error: err.message });
       }

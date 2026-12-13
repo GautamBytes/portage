@@ -111,6 +111,27 @@
                 <div><span class="eyebrow">Then</span><h3>Move <span id="rule-target-card"></span> to <span class="ready">Ready</span></h3></div>
               </div>
             </div>
+            <div class="optional-rules" aria-label="Optional workflow rules">
+              <label class="node opt-rule" for="regression-guard-toggle">
+                <span class="node-icon"><svg><use href="#shield"/></svg></span>
+                <span><span class="eyebrow">Optional guard</span><strong>Regression guard on reopen</strong><span class="opt-subtext">Reopening a prerequisite returns Ready to In Review with regression-risk.</span></span>
+                <input type="checkbox" id="regression-guard-toggle" class="rule-switch" role="switch" aria-label="Enable release regression guard" />
+              </label>
+              <div class="node opt-rule triage-node" id="triage-node">
+                <label class="triage-head" for="triage-toggle">
+                  <span class="node-icon"><svg><use href="#rule"/></svg></span>
+                  <span><span class="eyebrow">Optional triage</span><strong>Critical bug triage</strong><span class="opt-subtext">Assign unowned bug + p1 issues to a mapped owner; preserve existing owners.</span></span>
+                  <input type="checkbox" id="triage-toggle" class="rule-switch" role="switch" aria-label="Enable critical bug triage" />
+                </label>
+                <div class="triage-role-row hidden" id="triage-role-row">
+                  <label for="triage-role-select">Owner mapping</label>
+                  <select id="triage-role-select" aria-label="Critical bug triage owner mapping">
+                    <option value="oncall-triage" selected>On-call triage (mapped)</option>
+                    <option value="unmapped-security">Security on-call (unmapped · fail closed)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
             <button class="btn primary" id="to-screen-2" disabled>Compare destinations<svg><use href="#arrow"/></svg></button>
             <div class="privacy">
               <svg><use href="#shield"/></svg>
@@ -185,7 +206,7 @@
           <div id="connected-empty">
             <img class="route" src="./bearing.svg" width="420" height="150" alt="">
             <h3>Where to next?</h3>
-            <p>Paste a YouTrack peer URL or another compatible manifest. Portage asks before contacting a new destination.</p>
+            <p>Paste a YouTrack or GitHub peer URL, or any compatible Profile 0.2 manifest. Portage asks before contacting a new destination.</p>
           </div>
           <div id="connected-content" class="assessment hidden" aria-live="polite">
             <p class="outcome" id="connected-consequence"></p>

@@ -93,6 +93,8 @@ export function createWorkbenchServer({
         }
         const predicates = meta.userDeclaredRule?.predicates || [];
         const targetState = meta.userDeclaredRule?.action?.targetState || 'Ready';
+        const hasRegression = Boolean(meta.optionalRules?.regressionGuard?.enabled) || predicates.includes('regression_guard_on_reopen');
+        const hasTriage = Boolean(meta.optionalRules?.criticalBugTriage?.enabled);
         sendJson(res, 200, {
           routerMode: process.env.PORTAGE_LLM_API_KEY ? 'scoped_server_llm' : 'deterministic_no_key_default',
           privacyVerified: true,
@@ -100,13 +102,15 @@ export function createWorkbenchServer({
             requiredCapabilities: [
               'subtasks_or_checklist_events',
               ...(predicates.includes('linked_blocker_closed') ? ['dependency_links'] : []),
-              'native_state_transition_rule'
+              'native_state_transition_rule',
+              ...(hasRegression ? ['regression_guard_on_reopen'] : []),
+              ...(hasTriage ? ['critical_bug_triage_fail_closed'] : [])
             ],
             targetState,
             predicates,
             guidance: predicates.includes('linked_blocker_closed')
-              ? `Require destination peer to map checklist items to trackable subtasks, preserve blocker dependency, and install a native rule firing only when all subtasks AND the blocker close.`
-              : `Require destination peer to map checklist items to trackable subtasks and install a native rule firing when all subtasks close.`
+              ? `Require destination peer to map checklist items to trackable subtasks, preserve blocker dependency, and install native rules enforcing every enabled safeguard.`
+              : `Require destination peer to map checklist items to trackable subtasks and install native rules enforcing every enabled safeguard.`
           }
         });
       } catch (err) {

@@ -38,4 +38,6 @@ test('Workbench HTML references only existing public assets and contains no hard
   assert.equal(runtimeJs.includes('YOUTRACK_TOKEN'), false);
   assert.equal(appJs.includes('127.0.0.1:4102'), false);
   assert.equal(html.includes('127.0.0.1:4102'), false);
+  const proofView = fs.readFileSync(path.join(rootDir, 'peers/youtrack-peer/proof-view.mjs'), 'utf8');
+  assert.equal(proofView.includes('[hidden]{display:none!important}'), true);
 });

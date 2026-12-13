@@ -53,6 +53,10 @@ const el = {
   ruleTargetCard: document.getElementById('rule-target-card'),
   blockerToggle: document.getElementById('blocker-toggle'),
   blockerSubtext: document.getElementById('blocker-subtext'),
+  regressionToggle: document.getElementById('regression-guard-toggle'),
+  triageToggle: document.getElementById('triage-toggle'),
+  triageRoleRow: document.getElementById('triage-role-row'),
+  triageRoleSelect: document.getElementById('triage-role-select'),
   schemaPreview: document.getElementById('schema-preview'),
   toScreen2: document.getElementById('to-screen-2'),
   backScreen1: document.getElementById('back-screen-1'),
@@ -168,7 +172,16 @@ function setBoard(board) {
 
 function recomputeRule() {
   const { board } = state;
-  state.ruleSpec = buildUserRuleSpec(board, { requireLinkedBlockerClosed: el.blockerToggle.checked });
+  const enableRegressionGuard = Boolean(el.regressionToggle?.checked);
+  const enableCriticalBugTriage = Boolean(el.triageToggle?.checked);
+  const triageRole = el.triageRoleSelect?.value || 'oncall-triage';
+  el.triageRoleRow?.classList.toggle('hidden', !enableCriticalBugTriage);
+  state.ruleSpec = buildUserRuleSpec(board, {
+    requireLinkedBlockerClosed: el.blockerToggle.checked,
+    enableRegressionGuard,
+    enableCriticalBugTriage,
+    triageRole
+  });
   const target = board.cards.find(c => c.id === state.ruleSpec.targetCardId);
   const link = target.links.find(l => l.type === 'blocked_by');
   const blocker = link && board.cards.find(c => c.id === link.targetCardId);
@@ -318,7 +331,9 @@ function renderDispositionList(container, proposal) {
     cards_and_lists: 'Cards, lists and labels',
     checklists: 'Review tasks',
     linked_blocker: 'Linked blocker',
-    user_rule: 'Automatic move to Ready'
+    user_rule: 'Automatic move to Ready',
+    regression_guard: 'Regression guard',
+    critical_bug_triage: 'Critical bug triage'
   };
   const flatBoard = proposal.destinationId === 'flatboard-lite';
   const youTrack = proposal.destinationId === 'youtrack-native-peer' && proposal.canApproveCommit;
@@ -333,7 +348,15 @@ function renderDispositionList(container, proposal) {
       : 'The dependency stays linked without holding up the release.',
     user_rule: 'A native Issue.onChange workflow runs even after you close Portage.'
   } : {};
-  const symbols = { cards_and_lists: 'stack', checklists: 'tasks', linked_blocker: 'chain', user_rule: 'bolt' };
+  const symbols = {
+    public_sandbox_guard: 'lock',
+    cards_and_lists: 'stack',
+    checklists: 'tasks',
+    linked_blocker: 'chain',
+    user_rule: 'bolt',
+    regression_guard: 'shield',
+    critical_bug_triage: 'rule'
+  };
   container.replaceChildren();
   for (const item of proposal.items) {
     const row = document.createElement('div');
@@ -386,9 +409,18 @@ function resetProposal() {
 
 async function refreshScreen2() {
   switchScreen(2);
-  el.activeRuleBanner.textContent = state.ruleSpec.requireLinkedBlockerClosed
-    ? 'Move the release to Ready after all review tasks are complete and the linked blocker is closed.'
-    : 'Move the release to Ready when all review tasks are complete. The blocker is optional.';
+  const bannerParts = [
+    state.ruleSpec.requireLinkedBlockerClosed
+      ? 'Move the release to Ready after all review tasks are complete and the linked blocker is closed.'
+      : 'Move the release to Ready when all review tasks are complete. The blocker is optional.'
+  ];
+  if (state.ruleSpec.regressionGuard?.enabled) {
+    bannerParts.push('Regression guard active.');
+  }
+  if (state.ruleSpec.criticalBugTriage?.enabled) {
+    bannerParts.push(`Critical bug triage (${state.ruleSpec.criticalBugTriage.targetRole}).`);
+  }
+  el.activeRuleBanner.textContent = bannerParts.join(' ');
   if (state.commitReceipt) return;
   const rule = state.ruleSpec;
   if (!state.rejectorProposal) {
@@ -426,21 +458,29 @@ function renderProposal(peer, proposal) {
   el.connectForm.classList.add('hidden');
   el.changePeer.classList.remove('hidden');
   el.connectedName.textContent = proposal.destinationName === 'YouTrack Native Workflow Peer'
-    ? 'YouTrack' : proposal.destinationName;
+    ? 'YouTrack'
+    : proposal.destinationName === 'GitHub Issues + Actions Peer'
+      ? 'GitHub Issues + Actions'
+      : proposal.destinationName;
   el.connectedOrigin.textContent = peer.origin;
   el.connectedStatusBadge.className = 'decision ' + (supported ? 'preserved' : preview ? 'translated' : 'blocked');
   el.connectedStatusBadge.textContent = supported ? 'Compatible' : preview ? 'Preview only' : 'Blocked';
   el.connectedStatusBadge.prepend(icon(supported ? 'verified' : preview ? 'code' : 'alert'));
   el.connectedName.closest('.peer-panel').dataset.result = supported ? 'supported' : preview ? 'preview' : 'blocked';
   el.backendModeNote.textContent = {
-    LOCAL_SANDBOX_FIXTURE: 'Local sandbox. Approval sends your board to a separate test workspace running the compiled rule. No live YouTrack project is created.',
+    LOCAL_SANDBOX_FIXTURE: 'Local sandbox. Approval sends your board to a separate test workspace running the compiled rule natively.',
     STATIC_MANIFEST_ONLY: 'This manifest supports a preview only. Connect a running destination to import.',
-    YOUTRACK_LIVE: 'YouTrack Cloud. Approval sends board data to this peer and creates an isolated project with the workflow installed.'
+    YOUTRACK_LIVE: 'YouTrack Cloud. Approval sends board data to this peer and creates an isolated project with the workflow installed.',
+    GITHUB_LIVE: supported
+      ? 'Shared public GitHub sandbox (approved sample board only). Approval creates milestone-scoped issues, native sub-issues, and blocked_by dependencies in the disposable public repo.'
+      : 'Shared public GitHub sandbox blocks custom board uploads and unmapped triage roles before checkout.'
   }[proposal.backendMode] ?? (supported ? 'Approval sends your board to this destination.' : 'This destination cannot enforce the rule.');
   el.connectedConsequence.textContent = supported && proposal.destinationId === 'youtrack-native-peer'
-    ? 'YouTrack can run this rule. Review items become subtasks' +
+    ? 'YouTrack can run these rules. Review items become subtasks' +
       (state.ruleSpec.requireLinkedBlockerClosed ? ' and the blocker becomes a dependency.' : ' that control the move to Ready.')
-    : proposal.consequence;
+    : supported && proposal.destinationId === 'github-native-peer'
+      ? 'GitHub Issues + Actions can run these rules. Review items become native sub-issues, Ready maps to status:ready, and fixed Actions rules run after Portage closes.'
+      : proposal.consequence;
   el.connectedConsequence.classList.toggle('blocked-box', !supported && !preview);
   renderDispositionList(el.connectedItems, proposal);
   const artifact = proposal.compiledArtifact;
@@ -559,6 +599,9 @@ el.testFreezeBtn.addEventListener('click', async () => {
 
 el.moreCards.addEventListener('click', () => showAllCards(el.moreCards.getAttribute('aria-expanded') !== 'true'));
 el.blockerToggle.addEventListener('change', recomputeRule);
+el.regressionToggle?.addEventListener('change', recomputeRule);
+el.triageToggle?.addEventListener('change', recomputeRule);
+el.triageRoleSelect?.addEventListener('change', recomputeRule);
 el.verifyHelp.addEventListener('click', () => el.verifyDialog.showModal());
 document.getElementById('verify-compare').addEventListener('click', () => {
   el.verifyDialog.close();
