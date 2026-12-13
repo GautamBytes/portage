@@ -84,11 +84,22 @@ export function createYouTrackPeerServer({
     : 'LOCAL_SANDBOX_FIXTURE'
 } = {}) {
   const sessions = new Map();
+  const createdLiveProjects = [];
+  const projectTtlMs = Number(process.env.PORTAGE_PROJECT_TTL_MS || 4 * 60 * 60 * 1000);
   const commitRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20 });
   const liveDriver =
     backendMode === 'YOUTRACK_LIVE'
       ? new YouTrackLiveDriver({ baseUrl: youtrackUrl, token: youtrackToken })
       : null;
+
+  async function sweepExpiredProjects() {
+    if (!liveDriver) return;
+    const cutoff = Date.now() - projectTtlMs;
+    while (createdLiveProjects.length > 0 && createdLiveProjects[0].createdAtMs < cutoff) {
+      const expired = createdLiveProjects.shift();
+      await liveDriver.deleteProjectIfPermitted(expired.projectId);
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     setCorsHeaders(res);
@@ -104,7 +115,14 @@ export function createYouTrackPeerServer({
     const url = new URL(req.url || '/', origin);
 
     if (req.method === 'GET' && url.pathname === '/health') {
-      sendJson(res, 200, { ok: true, service: 'youtrack-peer', backendMode });
+      sendJson(res, 200, {
+        ok: true,
+        service: 'youtrack-peer',
+        backendMode,
+        youtrackConfigured: Boolean(liveDriver && liveDriver.configured),
+        youtrackHost: liveDriver ? liveDriver.baseUrl : null,
+        youtrackAppBinAvailable: liveDriver ? liveDriver.appBinAvailable : null
+      });
       return;
     }
 
@@ -219,7 +237,9 @@ export function createYouTrackPeerServer({
 
         let commitReceipt;
         if (backendMode === 'YOUTRACK_LIVE' && liveDriver) {
+          void sweepExpiredProjects();
           const live = await liveDriver.provisionBoardWorkspace(body.commitPayload, compiled);
+          createdLiveProjects.push({ projectId: live.workspaceId, createdAtMs: Date.now() });
           commitReceipt = {
             sessionId,
             sessionState: 'committed_readonly',

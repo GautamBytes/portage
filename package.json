@@ -12,7 +12,9 @@
     "test:peer": "node conformance/test-external-peer.mjs",
     "spike:youtrack": "node scripts/spike-youtrack.mjs",
     "setup:youtrack": "node scripts/setup-local-youtrack.mjs",
+    "setup:cloud": "node scripts/setup-youtrack-cloud.mjs",
     "verify:youtrack:e2e": "node scripts/verify-live-youtrack-e2e.mjs",
+    "verify:public:e2e": "node scripts/verify-public-e2e.mjs",
     "cleanup:youtrack": "node scripts/cleanup-youtrack-sandboxes.mjs"
   },
   "engines": {

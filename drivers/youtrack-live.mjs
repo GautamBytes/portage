@@ -61,10 +61,19 @@ export class YouTrackLiveDriver {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.token = String(token || '');
     this.youtrackAppBin = youtrackAppBin;
+    this.uploadedWorkflowKeys = new Set();
   }
 
   get configured() {
     return Boolean(this.baseUrl && this.token);
+  }
+
+  get appBinAvailable() {
+    if (!this.youtrackAppBin) return false;
+    if (path.isAbsolute(this.youtrackAppBin)) {
+      return fs.existsSync(this.youtrackAppBin);
+    }
+    return true;
   }
 
   async request(apiPath, options = {}) {
@@ -135,23 +144,32 @@ export class YouTrackLiveDriver {
       throw new Error('Could not locate global State custom field in YouTrack.');
     }
 
-    const bundleName = `Portage States ${shortName}`;
-    const values = stateNames.map((name, idx) => ({
-      name,
-      isResolved: name === 'Done',
-      ordinal: idx,
-      $type: 'StateBundleElement'
-    }));
-
-    const bundleRes = await this.request(
-      '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)',
-      {
-        method: 'POST',
-        body: JSON.stringify({ name: bundleName, values })
-      }
+    const bundleName = 'Portage Release States';
+    const existingBundles = await this.request(
+      '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)'
     );
-    if (!bundleRes.ok) {
-      throw new Error(`Failed to create State bundle: HTTP ${bundleRes.status} ${JSON.stringify(bundleRes.data)}`);
+    let stateBundle = Array.isArray(existingBundles.data)
+      ? existingBundles.data.find((b) => b.name === bundleName)
+      : null;
+
+    if (!stateBundle) {
+      const values = stateNames.map((name, idx) => ({
+        name,
+        isResolved: name === 'Done',
+        ordinal: idx,
+        $type: 'StateBundleElement'
+      }));
+      const bundleRes = await this.request(
+        '/api/admin/customFieldSettings/bundles/state?fields=id,name,values(id,name,isResolved)',
+        {
+          method: 'POST',
+          body: JSON.stringify({ name: bundleName, values })
+        }
+      );
+      if (!bundleRes.ok) {
+        throw new Error(`Failed to create State bundle: HTTP ${bundleRes.status} ${JSON.stringify(bundleRes.data)}`);
+      }
+      stateBundle = bundleRes.data;
     }
 
     const existingFields = await this.request(
@@ -168,7 +186,7 @@ export class YouTrackLiveDriver {
           method: 'POST',
           body: JSON.stringify({
             $type: 'StateProjectCustomField',
-            bundle: { id: bundleRes.data.id, $type: 'StateBundle' },
+            bundle: { id: stateBundle.id, $type: 'StateBundle' },
             canBeEmpty: false
           })
         }
@@ -184,7 +202,7 @@ export class YouTrackLiveDriver {
           body: JSON.stringify({
             $type: 'StateProjectCustomField',
             field: { id: stateField.id, $type: 'CustomField' },
-            bundle: { id: bundleRes.data.id, $type: 'StateBundle' },
+            bundle: { id: stateBundle.id, $type: 'StateBundle' },
             canBeEmpty: false
           })
         }
@@ -193,7 +211,7 @@ export class YouTrackLiveDriver {
         throw new Error(`Failed to attach State field to project: HTTP ${attachRes.status} ${JSON.stringify(attachRes.data)}`);
       }
     }
-    return bundleRes.data;
+    return stateBundle;
   }
 
   async createIsolatedProject({ name, shortName, leaderId }) {
@@ -212,59 +230,74 @@ export class YouTrackLiveDriver {
   }
 
   async uploadAndAttachWorkflowApp(compiled, projectShortName) {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portage-yt-app-'));
-    try {
-      fs.writeFileSync(path.join(tmpDir, 'manifest.json'), compiled.appManifestJson, 'utf8');
-      fs.writeFileSync(path.join(tmpDir, compiled.ruleFilename), compiled.ruleSource, 'utf8');
+    const uploadKey = `${compiled.workflowName}:${compiled.sha256}`;
+    let uploadOut = { stdout: 'cached-in-instance' };
 
-      await this.runCli(['app', 'validate', '--directory', tmpDir]);
-      const uploadOut = await this.runCli(['app', 'upload', '--directory', tmpDir]);
-      const attachOut = await this.runCli([
-        'app',
-        'attach',
-        '--app',
-        compiled.workflowName,
-        '--project',
-        projectShortName
-      ]);
-      const enableOut = await this.runCli([
-        'app',
-        'enable',
-        '--app',
-        compiled.workflowName,
-        '--project',
-        projectShortName
-      ]);
-
-      // Detach built-in subtask auto-resolver if attached so only Portage's rule governs Ready transitions.
+    if (!this.uploadedWorkflowKeys.has(uploadKey)) {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'portage-yt-app-'));
       try {
-        await this.runCli([
-          'app',
-          'detach',
-          '--app',
-          '@jetbrains/youtrack-workflow-subtasks',
-          '--project',
-          projectShortName
-        ]);
-      } catch {
-        // Not attached on clean custom projects.
-      }
+        fs.writeFileSync(path.join(tmpDir, 'manifest.json'), compiled.appManifestJson, 'utf8');
+        fs.writeFileSync(path.join(tmpDir, compiled.ruleFilename), compiled.ruleSource, 'utf8');
 
-      const reqErrors = await this.runCli([
+        await this.runCli(['app', 'validate', '--directory', tmpDir]);
+        uploadOut = await this.runCli(['app', 'upload', '--directory', tmpDir]);
+        this.uploadedWorkflowKeys.add(uploadKey);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+
+    const attachOut = await this.runCli([
+      'app',
+      'attach',
+      '--app',
+      compiled.workflowName,
+      '--project',
+      projectShortName
+    ]);
+    const enableOut = await this.runCli([
+      'app',
+      'enable',
+      '--app',
+      compiled.workflowName,
+      '--project',
+      projectShortName
+    ]);
+
+    try {
+      await this.runCli([
         'app',
-        'requirement-errors',
+        'detach',
         '--app',
-        compiled.workflowName,
-        '--json'
+        '@jetbrains/youtrack-workflow-subtasks',
+        '--project',
+        projectShortName
       ]);
-      return {
-        uploadOut: uploadOut.stdout,
-        attachOut: attachOut.stdout,
-        enableOut: enableOut.stdout,
-        requirementErrors: reqErrors.stdout ? JSON.parse(reqErrors.stdout) : null
-      };
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Not attached on clean custom projects.
+    }
+
+    const reqErrors = await this.runCli([
+      'app',
+      'requirement-errors',
+      '--app',
+      compiled.workflowName,
+      '--json'
+    ]);
+    return {
+      uploadOut: uploadOut.stdout,
+      attachOut: attachOut.stdout,
+      enableOut: enableOut.stdout,
+      requirementErrors: reqErrors.stdout ? JSON.parse(reqErrors.stdout) : null
+    };
+  }
+
+  async deleteProjectIfPermitted(projectId) {
+    try {
+      const res = await this.request(`/api/admin/projects/${projectId}`, { method: 'DELETE' });
+      return res.ok;
+    } catch {
+      return false;
     }
   }
 

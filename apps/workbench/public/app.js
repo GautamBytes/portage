@@ -50,6 +50,7 @@ const el = {
   connectedOrigin: document.getElementById('connected-origin'),
   connectedStatusBadge: document.getElementById('connected-status-badge'),
   connectForm: document.getElementById('connect-peer-form'),
+  connectPeerBtn: document.getElementById('connect-peer-btn'),
   peerUrlInput: document.getElementById('peer-url-input'),
   connectedEmpty: document.getElementById('connected-empty'),
   connectedContent: document.getElementById('connected-content'),
@@ -261,6 +262,9 @@ async function negotiateConnectedPeer(peer) {
 
 async function connectPeerUrl(rawUrl) {
   showError('');
+  const prevBtnText = el.connectPeerBtn.textContent;
+  el.connectPeerBtn.disabled = true;
+  el.connectPeerBtn.textContent = 'Connecting...';
   try {
     const peer = await runtime.loadPeer(rawUrl);
     state.connectedPeer = peer;
@@ -273,6 +277,9 @@ async function connectPeerUrl(rawUrl) {
       return;
     }
     showError(err.message);
+  } finally {
+    el.connectPeerBtn.disabled = false;
+    el.connectPeerBtn.textContent = prevBtnText;
   }
 }
 
@@ -298,7 +305,9 @@ el.connectForm.addEventListener('submit', async (evt) => {
 el.approveCommitBtn.addEventListener('click', async () => {
   showError('');
   if (!state.connectedPeer || !state.connectedProposal) return;
+  const prevLabel = el.approveCommitBtn.textContent;
   el.approveCommitBtn.disabled = true;
+  el.approveCommitBtn.textContent = 'Provisioning isolated workspace...';
   try {
     const receipt = await runtime.commitApprovedImport(
       state.connectedPeer,
@@ -312,8 +321,10 @@ el.approveCommitBtn.addEventListener('click', async () => {
     el.openDestLink.href = receipt.workspaceUrl;
     el.openReadbackLink.href = receipt.readbackUrl;
     el.commitReceipt.classList.remove('hidden');
+    el.approveCommitBtn.textContent = 'Committed (Session Read-Only)';
   } catch (err) {
     el.approveCommitBtn.disabled = false;
+    el.approveCommitBtn.textContent = prevLabel;
     showError(err.message);
   }
 });
